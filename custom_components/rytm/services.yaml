@@ -1,0 +1,58 @@
+apply:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - integration: rytm
+            - domain: light
+
+set_manual:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - integration: rytm
+    brightness_pct:
+      selector:
+        number:
+          min: 1
+          max: 100
+          unit_of_measurement: "%"
+    color_temp_kelvin:
+      selector:
+        color_temp:
+          unit: kelvin
+          min: 2000
+          max: 6500
+    activate:
+      default: false
+      selector:
+        boolean: {}
+
+pause:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - integration: rytm
+            - domain: light
+
+resume:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - integration: rytm
+            - domain: light

@@ -1,0 +1,574 @@
+"""Silnik jednej grupy świateł."""
+
+from __future__ import annotations
+
+import asyncio
+from collections import deque
+from collections.abc import Callable, Iterable
+from datetime import date, datetime, time, timedelta
+import logging
+import time as _time
+from typing import Any
+
+from homeassistant.components.light import (
+    ATTR_BRIGHTNESS,
+    ATTR_COLOR_MODE,
+    ATTR_COLOR_TEMP_KELVIN,
+    ATTR_MAX_COLOR_TEMP_KELVIN,
+    ATTR_MIN_COLOR_TEMP_KELVIN,
+    ATTR_SUPPORTED_COLOR_MODES,
+    ATTR_TRANSITION,
+    ColorMode,
+    brightness_supported,
+    color_temp_supported,
+)
+from homeassistant.config_entries import ConfigEntry, ConfigSubentry
+from homeassistant.const import (
+    ATTR_ENTITY_ID,
+    EVENT_CALL_SERVICE,
+    STATE_OFF,
+    STATE_ON,
+    SUN_EVENT_SUNRISE,
+    SUN_EVENT_SUNSET,
+)
+from homeassistant.core import (
+    CALLBACK_TYPE,
+    Context,
+    Event,
+    EventStateChangedData,
+    HomeAssistant,
+    callback,
+)
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import target as target_helpers
+from homeassistant.helpers.event import (
+    async_track_state_change_event,
+    async_track_time_interval,
+)
+from homeassistant.helpers.sun import get_astral_event_date
+from homeassistant.util import dt as dt_util
+
+from . import curve
+from .const import (
+    ACTIVE_MODES,
+    CONF_INTERVAL,
+    CONF_LIGHTS,
+    CONF_SEPARATE,
+    CONF_TRANSITION,
+    DEFAULT_INTERVAL,
+    DEFAULT_SEPARATE,
+    DEFAULT_TRANSITION,
+    MODE_MANUAL,
+    MODE_OFF,
+    MODE_SUN_HOME,
+    OVERRIDE_PARAMS,
+    OWN_CONTEXTS_MAX,
+    S_BRIGHTNESS_MAX,
+    S_BRIGHTNESS_MIN,
+    S_EARLIEST_SUNSET,
+    S_FALL_MINUTES,
+    S_KELVIN_MAX,
+    S_KELVIN_MIN,
+    S_LAST_ACTIVE_MODE,
+    S_LATEST_SUNRISE,
+    S_MANUAL_BRIGHTNESS,
+    S_MANUAL_KELVIN,
+    S_MODE,
+    S_PAUSED,
+    S_RISE_MINUTES,
+    S_SUNRISE_OFFSET,
+    S_SUNSET_OFFSET,
+    TOLERANCE_BRIGHTNESS,
+    TOLERANCE_MIRED,
+    TRANSITION_GRACE,
+)
+from .override import Expectation, deviates, is_override_call
+from .storage import RytmStore
+
+_LOGGER = logging.getLogger(__name__)
+
+# Przejście przy reakcji na zmianę ustawień / Zastosuj / Wznów
+QUICK_TRANSITION = 2
+
+_COLOR_MODES_NOT_CT = {
+    ColorMode.HS,
+    ColorMode.XY,
+    ColorMode.RGB,
+    ColorMode.RGBW,
+    ColorMode.RGBWW,
+}
+
+_CURVE_KEYS = (
+    S_SUNRISE_OFFSET,
+    S_SUNSET_OFFSET,
+    S_LATEST_SUNRISE,
+    S_EARLIEST_SUNSET,
+    S_RISE_MINUTES,
+    S_FALL_MINUTES,
+)
+
+
+def _parse_time(value: Any) -> time:
+    if isinstance(value, time):
+        return value
+    return time.fromisoformat(str(value))
+
+
+class GroupController:
+    """Steruje jedną grupą świateł."""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        entry: ConfigEntry,
+        subentry: ConfigSubentry,
+        store: RytmStore,
+    ) -> None:
+        """Utwórz kontroler grupy."""
+        self.hass = hass
+        self.entry = entry
+        self.subentry_id = subentry.subentry_id
+        self.name = subentry.title
+        data = subentry.data
+        self.lights: list[str] = list(data.get(CONF_LIGHTS, []))
+        self.interval: int = int(data.get(CONF_INTERVAL, DEFAULT_INTERVAL))
+        self.transition: int = int(data.get(CONF_TRANSITION, DEFAULT_TRANSITION))
+        self.separate: bool = bool(data.get(CONF_SEPARATE, DEFAULT_SEPARATE))
+
+        self._store = store
+        self.settings = store.group(self.subentry_id)
+        self.paused: set[str] = set(self.settings.get(S_PAUSED, [])) & set(
+            self.lights
+        )
+
+        self._expect: dict[str, Expectation] = {}
+        self._own_queue: deque[str] = deque()
+        self._own_set: set[str] = set()
+        self._listeners: list[CALLBACK_TYPE] = []
+        self._unsubs: list[CALLBACK_TYPE] = []
+        self._window_cache: tuple[tuple, curve.SunWindow] | None = None
+        self.clock: Callable[[], float] = _time.monotonic
+
+    # ------------------------------------------------------------------ cykl
+    async def async_start(self) -> None:
+        """Podłącz nasłuch i pętlę."""
+        self._unsubs.append(
+            async_track_state_change_event(self.hass, self.lights, self._on_state)
+        )
+        self._unsubs.append(
+            self.hass.bus.async_listen(
+                EVENT_CALL_SERVICE,
+                self._on_service_call,
+                event_filter=self._filter_service_call,
+            )
+        )
+        self._unsubs.append(
+            async_track_time_interval(
+                self.hass,
+                self._on_tick,
+                timedelta(seconds=self.interval),
+                name=f"rytm {self.name}",
+            )
+        )
+        self.entry.async_create_task(
+            self.hass,
+            self.async_apply(transition=QUICK_TRANSITION),
+            f"rytm start {self.name}",
+            eager_start=False,
+        )
+
+    @callback
+    def async_stop(self) -> None:
+        """Odłącz wszystko."""
+        while self._unsubs:
+            self._unsubs.pop()()
+
+    # ------------------------------------------------------------- słuchacze
+    @callback
+    def async_add_listener(self, listener: CALLBACK_TYPE) -> CALLBACK_TYPE:
+        """Encje rejestrują się tu, by odświeżać stan."""
+        self._listeners.append(listener)
+
+        @callback
+        def _remove() -> None:
+            self._listeners.remove(listener)
+
+        return _remove
+
+    @callback
+    def _notify(self) -> None:
+        for listener in list(self._listeners):
+            listener()
+
+    # ------------------------------------------------------------ ustawienia
+    @property
+    def mode(self) -> str:
+        """Aktualny tryb."""
+        return self.settings[S_MODE]
+
+    @property
+    def active(self) -> bool:
+        """Czy Rytm steruje światłami."""
+        return self.mode in ACTIVE_MODES
+
+    @callback
+    def async_set_mode(self, mode: str) -> None:
+        """Zmień tryb."""
+        self.settings[S_MODE] = mode
+        if mode in ACTIVE_MODES:
+            self.settings[S_LAST_ACTIVE_MODE] = mode
+        self._store.async_save()
+        self._notify()
+        if mode in ACTIVE_MODES:
+            self._schedule_apply()
+
+    @callback
+    def async_set_enabled(self, enabled: bool) -> None:
+        """Przełącznik główny: Wyłączony ↔ ostatni aktywny tryb."""
+        if enabled:
+            last = self.settings.get(S_LAST_ACTIVE_MODE, MODE_SUN_HOME)
+            self.async_set_mode(last if last in ACTIVE_MODES else MODE_SUN_HOME)
+        else:
+            self.async_set_mode(MODE_OFF)
+
+    @callback
+    def async_set_setting(self, key: str, value: Any) -> None:
+        """Zmień ustawienie i od razu zastosuj do świecących świateł."""
+        self.settings[key] = value
+        if key in _CURVE_KEYS:
+            self._window_cache = None
+        self._store.async_save()
+        self._notify()
+        relevant = self.mode == MODE_MANUAL and key in (
+            S_MANUAL_BRIGHTNESS,
+            S_MANUAL_KELVIN,
+        )
+        relevant |= self.mode == MODE_SUN_HOME and key not in (
+            S_MANUAL_BRIGHTNESS,
+            S_MANUAL_KELVIN,
+        )
+        if relevant:
+            self._schedule_apply()
+
+    # --------------------------------------------------------------- krzywa
+    def window(self, now: datetime | None = None) -> curve.SunWindow:
+        """Okna przejść na dzień zawierający `now`."""
+        now = now or dt_util.now()
+        day: date = dt_util.as_local(now).date()
+        s = self.settings
+        key = (day, *(s[k] for k in _CURVE_KEYS))
+        if self._window_cache and self._window_cache[0] == key:
+            return self._window_cache[1]
+        window = curve.effective_window(
+            day=day,
+            tz=dt_util.get_default_time_zone(),
+            sunrise=get_astral_event_date(self.hass, SUN_EVENT_SUNRISE, day),
+            sunset=get_astral_event_date(self.hass, SUN_EVENT_SUNSET, day),
+            sunrise_offset_min=float(s[S_SUNRISE_OFFSET]),
+            sunset_offset_min=float(s[S_SUNSET_OFFSET]),
+            latest_sunrise=_parse_time(s[S_LATEST_SUNRISE]),
+            earliest_sunset=_parse_time(s[S_EARLIEST_SUNSET]),
+            rise_min=float(s[S_RISE_MINUTES]),
+            fall_min=float(s[S_FALL_MINUTES]),
+        )
+        self._window_cache = (key, window)
+        return window
+
+    def sun_position(self, now: datetime | None = None) -> float:
+        """Pozycja 0..1 na krzywej słońca."""
+        now = now or dt_util.now()
+        return curve.position(now, self.window(now))
+
+    def phase(self, now: datetime | None = None) -> str:
+        """Faza dnia."""
+        now = now or dt_util.now()
+        return curve.phase(now, self.window(now))
+
+    def sun_values(self, now: datetime | None = None) -> tuple[float, int]:
+        """Jasność (%) i barwa (K) wg krzywej słońca."""
+        s = self.settings
+        return curve.interpolate(
+            self.sun_position(now),
+            float(s[S_BRIGHTNESS_MIN]),
+            float(s[S_BRIGHTNESS_MAX]),
+            float(s[S_KELVIN_MIN]),
+            float(s[S_KELVIN_MAX]),
+        )
+
+    def target(self, now: datetime | None = None) -> tuple[float, int] | None:
+        """Wartości, które Rytm chce teraz ustawić (None = tryb wyłączony)."""
+        if self.mode == MODE_MANUAL:
+            return (
+                float(self.settings[S_MANUAL_BRIGHTNESS]),
+                int(self.settings[S_MANUAL_KELVIN]),
+            )
+        if self.mode == MODE_SUN_HOME:
+            return self.sun_values(now)
+        return None
+
+    def day_curve(self) -> list[list[float]]:
+        """Punkty krzywej dzisiejszej doby (dla wykresów)."""
+        now = dt_util.now()
+        s = self.settings
+        return curve.day_curve(
+            self.window(now),
+            dt_util.as_local(now).date(),
+            dt_util.get_default_time_zone(),
+            float(s[S_BRIGHTNESS_MIN]),
+            float(s[S_BRIGHTNESS_MAX]),
+            float(s[S_KELVIN_MIN]),
+            float(s[S_KELVIN_MAX]),
+        )
+
+    # ------------------------------------------------------------- wstrzymanie
+    def _save_paused(self) -> None:
+        self.settings[S_PAUSED] = sorted(self.paused)
+        self._store.async_save()
+
+    @callback
+    def async_pause(self, lights: Iterable[str] | None = None) -> None:
+        """Wstrzymaj światła (domyślnie wszystkie w grupie)."""
+        targets = set(self.lights if lights is None else lights) & set(self.lights)
+        new = targets - self.paused
+        if not new:
+            return
+        self.paused |= new
+        for eid in new:
+            self._expect.pop(eid, None)
+        _LOGGER.debug("%s: wstrzymano %s", self.name, sorted(new))
+        self._save_paused()
+        self._notify()
+
+    async def async_resume(self, lights: Iterable[str] | None = None) -> None:
+        """Wznów światła i od razu ustaw im wartości Rytmu."""
+        targets = set(self.lights if lights is None else lights) & set(self.lights)
+        if targets & self.paused:
+            self.paused -= targets
+            self._save_paused()
+            self._notify()
+        await self.async_apply(
+            transition=QUICK_TRANSITION, lights=targets, force=True
+        )
+
+    # -------------------------------------------------------------- sterowanie
+    def _remember(self, context: Context) -> None:
+        self._own_queue.append(context.id)
+        self._own_set.add(context.id)
+        while len(self._own_queue) > OWN_CONTEXTS_MAX:
+            self._own_set.discard(self._own_queue.popleft())
+
+    def _is_own(self, context: Context | None) -> bool:
+        if context is None:
+            return False
+        return context.id in self._own_set or (
+            context.parent_id is not None and context.parent_id in self._own_set
+        )
+
+    @callback
+    def _schedule_apply(
+        self, transition: float = QUICK_TRANSITION, lights: Iterable[str] | None = None
+    ) -> None:
+        self.entry.async_create_task(
+            self.hass,
+            self.async_apply(transition=transition, lights=lights),
+            f"rytm apply {self.name}",
+        )
+
+    async def async_apply(
+        self,
+        transition: float | None = None,
+        lights: Iterable[str] | None = None,
+        force: bool = False,
+    ) -> None:
+        """Ustaw wartości Rytmu na świecących, niewstrzymanych światłach.
+
+        Nigdy nie włącza zgaszonych świateł.
+        """
+        tgt = self.target()
+        if tgt is None:
+            return
+        brightness_pct, kelvin = tgt
+        if transition is None:
+            transition = self.transition
+        candidates = self.lights if lights is None else list(lights)
+        ids = [
+            eid
+            for eid in candidates
+            if eid in self.lights and eid not in self.paused and self._is_on(eid)
+        ]
+        if not ids:
+            return
+        await asyncio.gather(
+            *(
+                self._async_send(eid, brightness_pct, kelvin, transition, force)
+                for eid in ids
+            )
+        )
+
+    def _is_on(self, entity_id: str) -> bool:
+        state = self.hass.states.get(entity_id)
+        return state is not None and state.state == STATE_ON
+
+    async def _async_send(
+        self,
+        entity_id: str,
+        brightness_pct: float,
+        kelvin: int,
+        transition: float,
+        force: bool,
+    ) -> None:
+        state = self.hass.states.get(entity_id)
+        if state is None or state.state != STATE_ON:
+            return
+        attrs = state.attributes
+        modes = attrs.get(ATTR_SUPPORTED_COLOR_MODES) or []
+
+        target_b: int | None = None
+        if brightness_supported(modes):
+            target_b = max(1, min(255, round(brightness_pct * 255 / 100)))
+
+        target_k: int | None = None
+        if color_temp_supported(modes):
+            k_low = attrs.get(ATTR_MIN_COLOR_TEMP_KELVIN) or 2000
+            k_high = attrs.get(ATTR_MAX_COLOR_TEMP_KELVIN) or 6500
+            target_k = int(min(max(kelvin, k_low), k_high))
+
+        cur_b = attrs.get(ATTR_BRIGHTNESS)
+        cur_k = attrs.get(ATTR_COLOR_TEMP_KELVIN)
+        cur_mode = attrs.get(ATTR_COLOR_MODE)
+        cur_m = curve.kelvin_to_mired(cur_k) if cur_k else None
+        target_m = curve.kelvin_to_mired(target_k) if target_k else None
+
+        need_b = target_b is not None and (
+            force or cur_b is None or abs(cur_b - target_b) > 1
+        )
+        need_k = target_k is not None and (
+            force
+            or cur_m is None
+            or cur_mode != ColorMode.COLOR_TEMP
+            or abs(cur_m - (target_m or 0)) > 1
+        )
+
+        self._expect[entity_id] = Expectation(
+            start_brightness=cur_b,
+            target_brightness=target_b,
+            start_mired=cur_m,
+            target_mired=target_m,
+            sent_at=self.clock(),
+            transition=transition if (need_b or need_k) else 0,
+        )
+        if not (need_b or need_k):
+            return
+
+        calls: list[dict[str, Any]] = []
+        if self.separate and need_b and need_k:
+            calls = [{ATTR_BRIGHTNESS: target_b}, {ATTR_COLOR_TEMP_KELVIN: target_k}]
+        else:
+            data: dict[str, Any] = {}
+            if need_b:
+                data[ATTR_BRIGHTNESS] = target_b
+            if need_k:
+                data[ATTR_COLOR_TEMP_KELVIN] = target_k
+            calls = [data]
+
+        for data in calls:
+            # Ponowne sprawdzenie tuż przed komendą – nie zapalamy zgaszonego.
+            if not self._is_on(entity_id) or entity_id in self.paused:
+                return
+            context = Context()
+            self._remember(context)
+            try:
+                await self.hass.services.async_call(
+                    "light",
+                    "turn_on",
+                    {ATTR_ENTITY_ID: entity_id, ATTR_TRANSITION: transition, **data},
+                    blocking=True,
+                    context=context,
+                )
+            except HomeAssistantError as err:
+                _LOGGER.debug("%s: nie udało się ustawić %s: %s", self.name, entity_id, err)
+                return
+
+    # ---------------------------------------------------------------- zdarzenia
+    async def _on_tick(self, _now: datetime) -> None:
+        self._notify()
+        await self.async_apply()
+
+    @callback
+    def _filter_service_call(self, event_data: dict[str, Any]) -> bool:
+        return event_data.get("domain") == "light" and event_data.get("service") in (
+            "turn_on",
+            "toggle",
+        )
+
+    @callback
+    def _on_service_call(self, event: Event) -> None:
+        """Wywołanie light.turn_on z jasnością/barwą spoza Rytmu = przejęcie."""
+        if not self.active or self._is_own(event.context):
+            return
+        service_data = event.data.get("service_data") or {}
+        if not is_override_call(service_data, OVERRIDE_PARAMS):
+            return
+        selector = target_helpers.TargetSelectorData(service_data)
+        if service_data.get(ATTR_ENTITY_ID) == "all":
+            referenced = set(self.lights)
+        else:
+            selected = target_helpers.async_extract_referenced_entity_ids(
+                self.hass, selector
+            )
+            referenced = selected.referenced | selected.indirectly_referenced
+        hit = referenced & set(self.lights)
+        if hit:
+            self.async_pause(hit)
+
+    @callback
+    def _on_state(self, event: Event[EventStateChangedData]) -> None:
+        entity_id = event.data["entity_id"]
+        old = event.data["old_state"]
+        new = event.data["new_state"]
+        if new is None:
+            return
+
+        if new.state != STATE_ON:
+            if new.state == STATE_OFF:
+                self._expect.pop(entity_id, None)
+                if entity_id in self.paused:
+                    self.paused.discard(entity_id)
+                    self._save_paused()
+                    self._notify()
+            return
+
+        if old is None or old.state != STATE_ON:
+            # Właśnie włączone. Jeśli to było włączenie z jasnością/barwą,
+            # światło jest już wstrzymane (zdarzenie usługi przychodzi wcześniej).
+            if self.active and entity_id not in self.paused:
+                self._schedule_apply(transition=0, lights=[entity_id])
+            return
+
+        if not self.active or entity_id in self.paused:
+            return
+        if self._is_own(new.context):
+            return
+        expectation = self._expect.get(entity_id)
+        if expectation is None:
+            return
+
+        attrs = new.attributes
+        if (
+            expectation.target_mired is not None
+            and attrs.get(ATTR_COLOR_MODE) in _COLOR_MODES_NOT_CT
+        ):
+            self.async_pause([entity_id])
+            return
+
+        kelvin = attrs.get(ATTR_COLOR_TEMP_KELVIN)
+        if deviates(
+            expectation,
+            self.clock(),
+            attrs.get(ATTR_BRIGHTNESS),
+            curve.kelvin_to_mired(kelvin) if kelvin else None,
+            tolerance_brightness=TOLERANCE_BRIGHTNESS,
+            tolerance_mired=TOLERANCE_MIRED,
+            grace=TRANSITION_GRACE,
+        ):
+            self.async_pause([entity_id])

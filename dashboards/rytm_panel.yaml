@@ -1,0 +1,136 @@
+# Panel „Rytm światła” – widok Sekcje (etap A, tylko wbudowane karty).
+#
+# Jak użyć:
+# 1. Ustawienia → Pulpity → Dodaj pulpit → „Nowy pulpit od zera”.
+# 2. Otwórz pulpit → ołówek → ⋮ → „Edytor kodu (raw)” i wklej całość.
+# 3. Identyfikatory poniżej są dla grupy „Salon” przy HA po polsku.
+#    Dla innej grupy zamień „salon_” na jej identyfikator (np. „sypialnia_”);
+#    na kolejną grupę skopiuj całą sekcję.
+title: Rytm światła
+views:
+  - title: Rytm światła
+    path: rytm
+    type: sections
+    max_columns: 3
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Salon
+            heading_style: title
+            icon: mdi:sun-clock
+            badges:
+              - type: entity
+                entity: sensor.salon_faza_dnia
+                show_state: true
+                show_icon: true
+              - type: entity
+                entity: sensor.salon_wstrzymane_swiatla
+                show_state: true
+                show_icon: true
+                visibility:
+                  - condition: numeric_state
+                    entity: sensor.salon_wstrzymane_swiatla
+                    above: 0
+
+          - type: tile
+            entity: switch.salon_rytm
+            grid_options: { columns: 6 }
+          - type: tile
+            entity: select.salon_tryb
+            grid_options: { columns: 6 }
+            features:
+              - type: select-options
+            features_position: bottom
+
+          - type: tile
+            entity: sensor.salon_aktualna_jasnosc
+            grid_options: { columns: 6 }
+            visibility:
+              - condition: state
+                entity: select.salon_tryb
+                state_not: "off"
+          - type: tile
+            entity: sensor.salon_aktualna_barwa
+            grid_options: { columns: 6 }
+            visibility:
+              - condition: state
+                entity: select.salon_tryb
+                state_not: "off"
+
+          # --- Tryb Ręczny ---
+          - type: tile
+            entity: number.salon_reczna_jasnosc
+            grid_options: { columns: 12 }
+            features:
+              - type: numeric-input
+                style: slider
+            visibility:
+              - condition: state
+                entity: select.salon_tryb
+                state: manual
+          - type: tile
+            entity: number.salon_reczna_barwa
+            grid_options: { columns: 12 }
+            features:
+              - type: numeric-input
+                style: slider
+            visibility:
+              - condition: state
+                entity: select.salon_tryb
+                state: manual
+
+          - type: tile
+            entity: button.salon_zastosuj
+            grid_options: { columns: 6 }
+            visibility:
+              - condition: state
+                entity: select.salon_tryb
+                state_not: "off"
+          - type: tile
+            entity: button.salon_wznow
+            grid_options: { columns: 6 }
+            visibility:
+              - condition: state
+                entity: select.salon_tryb
+                state_not: "off"
+
+      # --- Ustawienia krzywej (tylko tryb Słońce) ---
+      - type: grid
+        visibility:
+          - condition: state
+            entity: select.salon_tryb
+            state: sun_home
+        cards:
+          - type: heading
+            heading: Salon – krzywa słońca
+            heading_style: subtitle
+            icon: mdi:weather-sunset
+          - type: tile
+            entity: sensor.salon_efektywny_wschod
+            grid_options: { columns: 6 }
+          - type: tile
+            entity: sensor.salon_efektywny_zachod
+            grid_options: { columns: 6 }
+          - type: history-graph
+            title: Doba
+            hours_to_show: 24
+            entities:
+              - entity: sensor.salon_aktualna_jasnosc
+              - entity: sensor.salon_aktualna_barwa
+          - type: entities
+            title: Zakresy
+            entities:
+              - number.salon_jasnosc_min
+              - number.salon_jasnosc_max
+              - number.salon_barwa_min
+              - number.salon_barwa_max
+          - type: entities
+            title: Czasy
+            entities:
+              - number.salon_offset_wschodu
+              - number.salon_offset_zachodu
+              - time.salon_najpozniejszy_wschod
+              - time.salon_najwczesniejszy_zachod
+              - number.salon_czas_narastania
+              - number.salon_czas_opadania

@@ -1,0 +1,261 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Light rhythm",
+        "description": "Creates the integration. Then add light groups with the “Add light group” button."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Light rhythm is already configured. Add groups to the existing entry."
+    }
+  },
+  "config_subentries": {
+    "group": {
+      "entry_type": "Light group",
+      "initiate_flow": {
+        "user": "Add light group"
+      },
+      "step": {
+        "user": {
+          "title": "Light group",
+          "description": "Lights and timing for this group.",
+          "data": {
+            "name": "Name",
+            "lights": "Lights",
+            "interval": "Update interval",
+            "transition": "Transition",
+            "separate_commands": "Separate brightness and colour commands"
+          },
+          "data_description": {
+            "name": "e.g. Living room",
+            "lights": "Lights controlled by this group.",
+            "interval": "How often values are refreshed.",
+            "transition": "Fade time of each update.",
+            "separate_commands": "Recommended for IKEA bulbs."
+          }
+        },
+        "reconfigure": {
+          "title": "Edit light group",
+          "description": "Change the lights, name or timing.",
+          "data": {
+            "name": "Name",
+            "lights": "Lights",
+            "interval": "Update interval",
+            "transition": "Transition",
+            "separate_commands": "Separate brightness and colour commands"
+          },
+          "data_description": {
+            "name": "e.g. Living room",
+            "lights": "Lights controlled by this group.",
+            "interval": "How often values are refreshed.",
+            "transition": "Fade time of each update.",
+            "separate_commands": "Recommended for IKEA bulbs."
+          }
+        }
+      },
+      "error": {
+        "name_required": "Enter a name.",
+        "no_lights": "Select at least one light.",
+        "light_in_other_group": "One of the lights already belongs to another group."
+      },
+      "abort": {
+        "reconfigure_successful": "Group updated."
+      }
+    }
+  },
+  "entity": {
+    "switch": {
+      "enabled": {
+        "name": "Rhythm"
+      }
+    },
+    "select": {
+      "mode": {
+        "name": "Mode",
+        "state": {
+          "off": "Off",
+          "manual": "Manual",
+          "sun_home": "Sun (home)"
+        }
+      }
+    },
+    "number": {
+      "manual_brightness": {
+        "name": "Manual brightness"
+      },
+      "manual_color_temp": {
+        "name": "Manual colour temperature"
+      },
+      "brightness_min": {
+        "name": "Brightness min"
+      },
+      "brightness_max": {
+        "name": "Brightness max"
+      },
+      "color_temp_min": {
+        "name": "Colour temperature min"
+      },
+      "color_temp_max": {
+        "name": "Colour temperature max"
+      },
+      "sunrise_offset": {
+        "name": "Sunrise offset"
+      },
+      "sunset_offset": {
+        "name": "Sunset offset"
+      },
+      "rise_duration": {
+        "name": "Ramp-up duration"
+      },
+      "fall_duration": {
+        "name": "Ramp-down duration"
+      }
+    },
+    "time": {
+      "latest_sunrise": {
+        "name": "Latest sunrise"
+      },
+      "earliest_sunset": {
+        "name": "Earliest sunset"
+      }
+    },
+    "sensor": {
+      "current_brightness": {
+        "name": "Current brightness",
+        "state_attributes": {
+          "min": {
+            "name": "Min"
+          },
+          "max": {
+            "name": "Max"
+          },
+          "position": {
+            "name": "Position in range"
+          }
+        }
+      },
+      "current_color_temp": {
+        "name": "Current colour temperature",
+        "state_attributes": {
+          "min": {
+            "name": "Min"
+          },
+          "max": {
+            "name": "Max"
+          },
+          "position": {
+            "name": "Position in range"
+          }
+        }
+      },
+      "phase": {
+        "name": "Phase of day",
+        "state": {
+          "night": "Night",
+          "sunrise": "Ramp-up",
+          "day": "Day",
+          "sunset": "Ramp-down"
+        },
+        "state_attributes": {
+          "curve": {
+            "name": "Curve"
+          },
+          "rise_start": {
+            "name": "Ramp-up start"
+          },
+          "rise_end": {
+            "name": "Ramp-up end"
+          },
+          "fall_start": {
+            "name": "Ramp-down start"
+          },
+          "fall_end": {
+            "name": "Ramp-down end"
+          }
+        }
+      },
+      "sunrise_effective": {
+        "name": "Effective sunrise"
+      },
+      "sunset_effective": {
+        "name": "Effective sunset"
+      },
+      "paused_count": {
+        "name": "Paused lights",
+        "state_attributes": {
+          "lights": {
+            "name": "Lights"
+          }
+        }
+      }
+    },
+    "button": {
+      "apply": {
+        "name": "Apply"
+      },
+      "resume": {
+        "name": "Resume"
+      }
+    }
+  },
+  "services": {
+    "apply": {
+      "name": "Apply",
+      "description": "Sets the rhythm values now on lights that are on and not paused. Never turns a light on.",
+      "fields": {
+        "entity_id": {
+          "name": "Target",
+          "description": "A Rhythm entity (whole group) or lights from a group."
+        }
+      }
+    },
+    "set_manual": {
+      "name": "Set manual values",
+      "description": "Sets brightness and colour temperature of Manual mode.",
+      "fields": {
+        "entity_id": {
+          "name": "Target",
+          "description": "A Rhythm entity (whole group) or lights from a group."
+        },
+        "brightness_pct": {
+          "name": "Brightness",
+          "description": "Manual brightness."
+        },
+        "color_temp_kelvin": {
+          "name": "Colour temperature",
+          "description": "Manual colour temperature."
+        },
+        "activate": {
+          "name": "Switch to Manual",
+          "description": "Also switch the group to Manual mode."
+        }
+      }
+    },
+    "pause": {
+      "name": "Pause",
+      "description": "Rhythm stops controlling the lights until they are turned off or resumed.",
+      "fields": {
+        "entity_id": {
+          "name": "Target",
+          "description": "A Rhythm entity (whole group) or lights from a group."
+        }
+      }
+    },
+    "resume": {
+      "name": "Resume",
+      "description": "Rhythm takes control of the lights again and applies its values.",
+      "fields": {
+        "entity_id": {
+          "name": "Target",
+          "description": "A Rhythm entity (whole group) or lights from a group."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "no_group": {
+      "message": "None of the selected entities belongs to a Light rhythm group."
+    }
+  }
+}

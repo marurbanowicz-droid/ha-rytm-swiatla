@@ -1,0 +1,57 @@
+{
+  "entity": {
+    "switch": { "enabled": { "default": "mdi:sun-clock" } },
+    "select": {
+      "mode": {
+        "default": "mdi:theme-light-dark",
+        "state": {
+          "off": "mdi:power-off",
+          "manual": "mdi:tune-vertical",
+          "sun_home": "mdi:weather-sunset"
+        }
+      }
+    },
+    "number": {
+      "manual_brightness": { "default": "mdi:brightness-6" },
+      "manual_color_temp": { "default": "mdi:thermometer" },
+      "brightness_min": { "default": "mdi:brightness-4" },
+      "brightness_max": { "default": "mdi:brightness-7" },
+      "color_temp_min": { "default": "mdi:thermometer-low" },
+      "color_temp_max": { "default": "mdi:thermometer-high" },
+      "sunrise_offset": { "default": "mdi:weather-sunset-up" },
+      "sunset_offset": { "default": "mdi:weather-sunset-down" },
+      "rise_duration": { "default": "mdi:timer-sand" },
+      "fall_duration": { "default": "mdi:timer-sand" }
+    },
+    "time": {
+      "latest_sunrise": { "default": "mdi:weather-sunset-up" },
+      "earliest_sunset": { "default": "mdi:weather-sunset-down" }
+    },
+    "sensor": {
+      "current_brightness": { "default": "mdi:brightness-6" },
+      "current_color_temp": { "default": "mdi:thermometer" },
+      "phase": {
+        "default": "mdi:sun-clock",
+        "state": {
+          "night": "mdi:weather-night",
+          "sunrise": "mdi:weather-sunset-up",
+          "day": "mdi:weather-sunny",
+          "sunset": "mdi:weather-sunset-down"
+        }
+      },
+      "sunrise_effective": { "default": "mdi:weather-sunset-up" },
+      "sunset_effective": { "default": "mdi:weather-sunset-down" },
+      "paused_count": { "default": "mdi:pause-circle-outline" }
+    },
+    "button": {
+      "apply": { "default": "mdi:check-bold" },
+      "resume": { "default": "mdi:play-circle-outline" }
+    }
+  },
+  "services": {
+    "apply": { "service": "mdi:check-bold" },
+    "set_manual": { "service": "mdi:tune-vertical" },
+    "pause": { "service": "mdi:pause" },
+    "resume": { "service": "mdi:play" }
+  }
+}

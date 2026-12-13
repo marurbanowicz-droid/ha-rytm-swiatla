@@ -1,0 +1,13 @@
+{
+  "domain": "rytm",
+  "name": "Rytm światła",
+  "codeowners": ["@marurbanowicz-droid"],
+  "config_flow": true,
+  "documentation": "https://github.com/marurbanowicz-droid/ha-rytm-swiatla",
+  "integration_type": "hub",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/marurbanowicz-droid/ha-rytm-swiatla/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}

@@ -1,0 +1,261 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Rytm światła",
+        "description": "Tworzy integrację. Grupy świateł dodasz potem przyciskiem „Dodaj grupę świateł”."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Rytm światła jest już skonfigurowany. Dodawaj grupy w istniejącym wpisie."
+    }
+  },
+  "config_subentries": {
+    "group": {
+      "entry_type": "Grupa świateł",
+      "initiate_flow": {
+        "user": "Dodaj grupę świateł"
+      },
+      "step": {
+        "user": {
+          "title": "Grupa świateł",
+          "description": "Światła i czasy dla tej grupy.",
+          "data": {
+            "name": "Nazwa",
+            "lights": "Światła",
+            "interval": "Interwał aktualizacji",
+            "transition": "Przejście",
+            "separate_commands": "Osobne komendy jasności i barwy"
+          },
+          "data_description": {
+            "name": "Np. Salon",
+            "lights": "Światła sterowane przez tę grupę.",
+            "interval": "Jak często odświeżane są wartości.",
+            "transition": "Czas płynnej zmiany przy każdej aktualizacji.",
+            "separate_commands": "Zalecane dla żarówek IKEA."
+          }
+        },
+        "reconfigure": {
+          "title": "Edycja grupy świateł",
+          "description": "Zmień światła, nazwę lub czasy.",
+          "data": {
+            "name": "Nazwa",
+            "lights": "Światła",
+            "interval": "Interwał aktualizacji",
+            "transition": "Przejście",
+            "separate_commands": "Osobne komendy jasności i barwy"
+          },
+          "data_description": {
+            "name": "Np. Salon",
+            "lights": "Światła sterowane przez tę grupę.",
+            "interval": "Jak często odświeżane są wartości.",
+            "transition": "Czas płynnej zmiany przy każdej aktualizacji.",
+            "separate_commands": "Zalecane dla żarówek IKEA."
+          }
+        }
+      },
+      "error": {
+        "name_required": "Podaj nazwę.",
+        "no_lights": "Wybierz co najmniej jedno światło.",
+        "light_in_other_group": "Któreś ze świateł należy już do innej grupy."
+      },
+      "abort": {
+        "reconfigure_successful": "Grupa zaktualizowana."
+      }
+    }
+  },
+  "entity": {
+    "switch": {
+      "enabled": {
+        "name": "Rytm"
+      }
+    },
+    "select": {
+      "mode": {
+        "name": "Tryb",
+        "state": {
+          "off": "Wyłączony",
+          "manual": "Ręczny",
+          "sun_home": "Słońce (dom)"
+        }
+      }
+    },
+    "number": {
+      "manual_brightness": {
+        "name": "Ręczna jasność"
+      },
+      "manual_color_temp": {
+        "name": "Ręczna barwa"
+      },
+      "brightness_min": {
+        "name": "Jasność min"
+      },
+      "brightness_max": {
+        "name": "Jasność max"
+      },
+      "color_temp_min": {
+        "name": "Barwa min"
+      },
+      "color_temp_max": {
+        "name": "Barwa max"
+      },
+      "sunrise_offset": {
+        "name": "Offset wschodu"
+      },
+      "sunset_offset": {
+        "name": "Offset zachodu"
+      },
+      "rise_duration": {
+        "name": "Czas narastania"
+      },
+      "fall_duration": {
+        "name": "Czas opadania"
+      }
+    },
+    "time": {
+      "latest_sunrise": {
+        "name": "Najpóźniejszy wschód"
+      },
+      "earliest_sunset": {
+        "name": "Najwcześniejszy zachód"
+      }
+    },
+    "sensor": {
+      "current_brightness": {
+        "name": "Aktualna jasność",
+        "state_attributes": {
+          "min": {
+            "name": "Min"
+          },
+          "max": {
+            "name": "Max"
+          },
+          "position": {
+            "name": "Pozycja w zakresie"
+          }
+        }
+      },
+      "current_color_temp": {
+        "name": "Aktualna barwa",
+        "state_attributes": {
+          "min": {
+            "name": "Min"
+          },
+          "max": {
+            "name": "Max"
+          },
+          "position": {
+            "name": "Pozycja w zakresie"
+          }
+        }
+      },
+      "phase": {
+        "name": "Faza dnia",
+        "state": {
+          "night": "Noc",
+          "sunrise": "Narastanie",
+          "day": "Dzień",
+          "sunset": "Opadanie"
+        },
+        "state_attributes": {
+          "curve": {
+            "name": "Krzywa"
+          },
+          "rise_start": {
+            "name": "Początek narastania"
+          },
+          "rise_end": {
+            "name": "Koniec narastania"
+          },
+          "fall_start": {
+            "name": "Początek opadania"
+          },
+          "fall_end": {
+            "name": "Koniec opadania"
+          }
+        }
+      },
+      "sunrise_effective": {
+        "name": "Efektywny wschód"
+      },
+      "sunset_effective": {
+        "name": "Efektywny zachód"
+      },
+      "paused_count": {
+        "name": "Wstrzymane światła",
+        "state_attributes": {
+          "lights": {
+            "name": "Światła"
+          }
+        }
+      }
+    },
+    "button": {
+      "apply": {
+        "name": "Zastosuj"
+      },
+      "resume": {
+        "name": "Wznów"
+      }
+    }
+  },
+  "services": {
+    "apply": {
+      "name": "Zastosuj",
+      "description": "Ustawia teraz wartości Rytmu na świecących, niewstrzymanych światłach. Nigdy nie zapala świateł.",
+      "fields": {
+        "entity_id": {
+          "name": "Cel",
+          "description": "Encja Rytmu (cała grupa) lub światła z grupy."
+        }
+      }
+    },
+    "set_manual": {
+      "name": "Ustaw wartości ręczne",
+      "description": "Ustawia jasność i barwę trybu Ręczny.",
+      "fields": {
+        "entity_id": {
+          "name": "Cel",
+          "description": "Encja Rytmu (cała grupa) lub światła z grupy."
+        },
+        "brightness_pct": {
+          "name": "Jasność",
+          "description": "Ręczna jasność."
+        },
+        "color_temp_kelvin": {
+          "name": "Barwa",
+          "description": "Ręczna barwa."
+        },
+        "activate": {
+          "name": "Przełącz na Ręczny",
+          "description": "Dodatkowo przełącz grupę w tryb Ręczny."
+        }
+      }
+    },
+    "pause": {
+      "name": "Wstrzymaj",
+      "description": "Rytm przestaje sterować światłami do ich zgaszenia lub wznowienia.",
+      "fields": {
+        "entity_id": {
+          "name": "Cel",
+          "description": "Encja Rytmu (cała grupa) lub światła z grupy."
+        }
+      }
+    },
+    "resume": {
+      "name": "Wznów",
+      "description": "Rytm znów przejmuje światła i ustawia swoje wartości.",
+      "fields": {
+        "entity_id": {
+          "name": "Cel",
+          "description": "Encja Rytmu (cała grupa) lub światła z grupy."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "no_group": {
+      "message": "Żadna z wybranych encji nie należy do grupy Rytmu światła."
+    }
+  }
+}

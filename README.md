@@ -1,5 +1,70 @@
 # Rytm światła
 
-Integracja Home Assistant (HACS), która prowadzi jasność i barwę światła według rytmu słońca.
+Integracja Home Assistant (HACS), która prowadzi jasność i barwę światła według rytmu słońca,
+a gdy ktoś przejmie światło (pilot, aplikacja, dashboard, automatyzacja), zostawia je w spokoju
+do zgaszenia albo do naciśnięcia „Wznów”.
 
-Projekt w budowie, kolejne etapy trafiają jako osobne PR.
+Wymaga Home Assistant 2025.12 lub nowszego.
+
+## Instalacja (HACS)
+
+1. HACS → ⋮ → **Niestandardowe repozytoria** → adres tego repo, kategoria **Integracja**.
+2. Zainstaluj „Rytm światła” i zrestartuj Home Assistant.
+3. Ustawienia → Urządzenia i usługi → **Dodaj integrację** → „Rytm światła”.
+4. W integracji kliknij **Dodaj grupę świateł**: nazwa, światła, interwał, przejście.
+   Listę świateł zmienisz później przez ⋮ przy grupie → **Zmień konfigurację**.
+
+## Tryby
+
+| Tryb | Działanie |
+|---|---|
+| Wyłączony | Rytm nic nie robi. Przełącznik „Rytm” wraca do ostatniego aktywnego trybu. |
+| Ręczny | Suwaki jasności i barwy. Świecące światła zmieniają się od razu, zgaszone dostają wartości przy włączeniu. |
+| Słońce (dom) | Krzywa wg wschodu i zachodu słońca w lokalizacji Home Assistant. |
+
+## Krzywa słońca
+
+- efektywny wschód = min(wschód + offset, najpóźniejszy wschód)
+- efektywny zachód = max(zachód + offset, najwcześniejszy zachód)
+- narastanie i opadanie są **wyśrodkowane** na efektywnym wschodzie/zachodzie (połowa przed, połowa po),
+- noc = wartości minimalne, dzień = maksymalne, barwa zmienia się równomiernie w miredach.
+
+Domyślnie: 25–100 %, 2200–4500 K, offset 0 / −30 min, limity 08:00 / 18:30,
+narastanie 60 min, opadanie 90 min, interwał 90 s, przejście 30 s.
+
+## Przejęcie światła
+
+Rytm steruje tylko świecącymi światłami. Światło zostaje **wstrzymane**, gdy:
+
+- ktoś wywoła `light.turn_on` z jasnością, barwą, kolorem lub efektem (dashboard, automatyzacja, budzik, `brightness_step` z pilota w HA),
+- stan światła odbiegnie od wartości Rytmu (pilot IKEA powiązany bezpośrednio, aplikacja IKEA/Matter).
+
+Wstrzymanie znika po zgaszeniu światła albo po „Wznów”. Zwykłe włączenie bez parametrów
+nie jest przejęciem: Rytm od razu ustawia swoje wartości. „Zastosuj” nigdy nie zapala zgaszonych świateł.
+
+Znane ograniczenie IKEA: przy włączeniu żarówka na moment zapala się z poprzednią jasnością,
+a potem przechodzi na wartości Rytmu.
+
+## Encje (na grupę)
+
+Przełącznik Rytm, tryb, ręczna jasność i barwa, jasność i barwa min/max, offsety, limity godzin,
+czasy narastania i opadania, aktualna jasność i barwa (z atrybutami min, max, pozycja),
+faza dnia (atrybut `curve` z punktami doby), efektywny wschód i zachód, wstrzymane światła,
+przyciski Zastosuj i Wznów.
+
+## Usługi
+
+| Usługa | Opis |
+|---|---|
+| `rytm.apply` | Zastosuj teraz (encja Rytmu = cała grupa, albo wybrane światła). |
+| `rytm.set_manual` | Wartości trybu Ręczny, opcjonalnie z przełączeniem na Ręczny. |
+| `rytm.pause` | Wstrzymaj grupę lub wybrane światła. |
+| `rytm.resume` | Wznów grupę lub wybrane światła. |
+
+## Panel
+
+Gotowy widok Sekcje: [`dashboards/rytm_panel.yaml`](dashboards/rytm_panel.yaml).
+
+## Licencja
+
+MIT

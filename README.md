@@ -107,6 +107,21 @@ title: Salon                     # opcjonalnie
 - W trybie Ręczny krzywa jest wyblakła, a wartości ręczne pokazuje przerywana linia.
 - Karta służy tylko do podglądu. Przeciągnięcie obraca widok, a dwuklik go resetuje.
 
+## Blueprint budzika
+
+[`blueprints/automation/rytm/wlaczanie-swiatel-z-przejsciem.yaml`](blueprints/automation/rytm/wlaczanie-swiatel-z-przejsciem.yaml):
+płynne włączanie świateł o stałej godzinie, jednorazowo o godzinie budzika lub po innych wyzwalaczach.
+
+Import: Ustawienia → Automatyzacje i sceny → Blueprinty → **Importuj blueprint** i wklej adres:
+
+```
+https://github.com/marurbanowicz-droid/ha-rytm-swiatla/blob/main/blueprints/automation/rytm/wlaczanie-swiatel-z-przejsciem.yaml
+```
+
+Opcja **Wstrzymaj Rytm na czas budzika** (sekcja „Rytm światła”) wywołuje `rytm.pause` tuż przed włączeniem świateł.
+Po zakończeniu budzika światła zostają bez zmian, a Rytm przejmie je dopiero po zgaszeniu i ponownym włączeniu.
+Bez zainstalowanej integracji opcja nic nie robi.
+
 ## Licencja
 
 MIT

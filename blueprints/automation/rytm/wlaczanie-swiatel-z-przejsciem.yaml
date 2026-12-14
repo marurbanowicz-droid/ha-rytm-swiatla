@@ -1,0 +1,359 @@
+blueprint:
+  name: Włączanie świateł z płynnym przejściem
+  description: >
+    Włącza wybrane światła o wybranej godzinie w wybrane dni tygodnia,
+    jednorazowo o godzinie budzika lub po innych wyzwalaczach / warunkach,
+    a następnie płynnie zmienia jasność i temperaturę barwową od wartości
+    początkowych do końcowych w zadanym czasie.
+
+    **Jak to działa:**
+    1. W chwili uruchomienia światła włączają się z jasnością i temperaturą początkową.
+    2. Przez ustawiony czas przejścia wartości są stopniowo zmieniane aż do końcowych.
+    3. Czas przejścia = 0 → światła od razu dostają wartości końcowe.
+
+    **Budzik jednorazowy** wymaga dwóch pomocników: *Data i/lub czas*
+    (z datą i godziną) oraz *Przełącznik* (uzbrojenie budzika).
+    Po zadziałaniu przełącznik jest wyłączany i budzik nie uruchomi się
+    ponownie, dopóki go nie uzbroisz (lub nie ustawisz nowej godziny,
+    jeśli włączone jest automatyczne uzbrajanie).
+
+    Filtr dni tygodnia nie dotyczy budzika. Dodatkowe warunki dotyczą
+    wszystkich wyzwalaczy.
+
+    **Rytm światła:** opcja „Wstrzymaj Rytm na czas budzika” wstrzymuje
+    wybrane światła w integracji Rytm światła tuż przed startem. Po
+    zakończeniu światła zostają bez zmian. Rytm przejmie je dopiero po
+    zgaszeniu i ponownym włączeniu.
+  domain: automation
+  source_url: https://github.com/marurbanowicz-droid/ha-rytm-swiatla/blob/main/blueprints/automation/rytm/wlaczanie-swiatel-z-przejsciem.yaml
+  homeassistant:
+    min_version: "2024.10.0"
+  input:
+    kiedy:
+      name: Harmonogram stały
+      icon: mdi:clock-outline
+      input:
+        use_time:
+          name: Uruchamiaj o stałej godzinie
+          description: Wyłącz, jeśli ma działać tylko budzik i/lub dodatkowe wyzwalacze.
+          default: true
+          selector:
+            boolean: {}
+        start_time:
+          name: Godzina
+          default: "07:00:00"
+          selector:
+            time: {}
+        weekdays:
+          name: Dni tygodnia
+          description: Zaznacz co najmniej jeden dzień.
+          default: [mon, tue, wed, thu, fri, sat, sun]
+          selector:
+            select:
+              multiple: true
+              mode: list
+              options:
+                - label: Poniedziałek
+                  value: mon
+                - label: Wtorek
+                  value: tue
+                - label: Środa
+                  value: wed
+                - label: Czwartek
+                  value: thu
+                - label: Piątek
+                  value: fri
+                - label: Sobota
+                  value: sat
+                - label: Niedziela
+                  value: sun
+        extra_triggers:
+          name: Dodatkowe wyzwalacze (opcjonalnie)
+          description: Np. zachód słońca, wejście do strefy, zmiana stanu czujnika.
+          default: []
+          selector:
+            trigger: {}
+        extra_conditions:
+          name: Dodatkowe warunki (opcjonalnie)
+          description: Wszystkie muszą być spełnione, np. ktoś jest w domu, jest ciemno.
+          default: []
+          selector:
+            condition: {}
+
+    budzik:
+      name: Budzik jednorazowy
+      icon: mdi:alarm
+      collapsed: true
+      input:
+        use_alarm:
+          name: Włącz obsługę budzika
+          default: false
+          selector:
+            boolean: {}
+        alarm_datetime:
+          name: Pomocnik z godziną budzika
+          description: Pomocnik typu „Data i/lub czas” (najlepiej z datą i godziną).
+          default: input_datetime.budzik_swiatla
+          selector:
+            entity:
+              domain: input_datetime
+        alarm_armed:
+          name: Pomocnik uzbrojenia budzika
+          description: Pomocnik typu „Przełącznik”. Włączony = budzik uzbrojony. Po zadziałaniu zostanie wyłączony.
+          default: input_boolean.budzik_swiatla_aktywny
+          selector:
+            entity:
+              domain: input_boolean
+        auto_arm:
+          name: Uzbrajaj automatycznie po zmianie godziny
+          description: Ustawienie nowej daty/godziny budzika od razu go uzbraja.
+          default: true
+          selector:
+            boolean: {}
+
+    swiatla:
+      name: Światła
+      icon: mdi:lightbulb-group
+      input:
+        lights:
+          name: Uruchamiane światła
+          selector:
+            entity:
+              domain: light
+              multiple: true
+        only_if_off:
+          name: Tylko gdy wszystkie są wyłączone
+          description: Nie uruchamiaj, jeśli którekolwiek z wybranych świateł już świeci.
+          default: false
+          selector:
+            boolean: {}
+
+    jasnosc:
+      name: Jasność
+      icon: mdi:brightness-6
+      input:
+        brightness_start:
+          name: Początkowa jasność
+          default: 10
+          selector:
+            number:
+              min: 1
+              max: 100
+              unit_of_measurement: "%"
+              mode: slider
+        brightness_end:
+          name: Końcowa jasność
+          default: 100
+          selector:
+            number:
+              min: 1
+              max: 100
+              unit_of_measurement: "%"
+              mode: slider
+
+    temperatura:
+      name: Temperatura barwowa
+      icon: mdi:thermometer
+      input:
+        set_color_temp:
+          name: Ustawiaj temperaturę barwową
+          description: Wyłącz, jeśli światła nie obsługują regulacji barwy bieli.
+          default: true
+          selector:
+            boolean: {}
+        kelvin_start:
+          name: Początkowa temperatura światła
+          default: 2200
+          selector:
+            color_temp:
+              unit: kelvin
+              min: 2000
+              max: 6500
+        kelvin_end:
+          name: Końcowa temperatura światła
+          default: 4000
+          selector:
+            color_temp:
+              unit: kelvin
+              min: 2000
+              max: 6500
+
+    przejscie:
+      name: Przejście
+      icon: mdi:timer-sand
+      input:
+        fade_minutes:
+          name: Czas przejścia
+          description: Ile minut trwa zmiana od wartości początkowych do końcowych.
+          default: 15
+          selector:
+            number:
+              min: 0
+              max: 240
+              unit_of_measurement: min
+              mode: box
+        stop_if_off:
+          name: Przerwij, gdy światła zostaną wyłączone
+          description: Jeśli w trakcie przejścia wszystkie światła zostaną zgaszone, automatyzacja nie włączy ich ponownie.
+          default: true
+          selector:
+            boolean: {}
+
+    rytm:
+      name: Rytm światła
+      icon: mdi:sun-clock
+      collapsed: true
+      input:
+        pause_rytm:
+          name: Wstrzymaj Rytm na czas budzika
+          description: >
+            Przed włączeniem świateł wywołuje rytm.pause dla wybranych świateł,
+            żeby Rytm światła nie zmieniał ich w trakcie przejścia. Po zakończeniu
+            światła zostają bez zmian. Rytm przejmie je dopiero po zgaszeniu
+            i ponownym włączeniu (nie oddaje ich automatycznie). Bez zainstalowanej
+            integracji Rytm światła opcja nic nie robi.
+          default: false
+          selector:
+            boolean: {}
+
+mode: parallel
+max: 5
+max_exceeded: silent
+
+variables:
+  lights: !input lights
+  use_time: !input use_time
+  use_alarm: !input use_alarm
+  alarm_armed: !input alarm_armed
+  auto_arm: !input auto_arm
+  only_if_off: !input only_if_off
+  set_ct: !input set_color_temp
+  stop_if_off: !input stop_if_off
+  pause_rytm: !input pause_rytm
+  b_start: !input brightness_start
+  b_end: !input brightness_end
+  k_start: !input kelvin_start
+  k_end: !input kelvin_end
+  fade_min: !input fade_minutes
+  fade_s: "{{ (fade_min | float(0) * 60) | int }}"
+  # Krok co ok. 15 s, maksymalnie 120 kroków
+  steps: "{{ [[(fade_s / 15) | int, 1] | max, 120] | min }}"
+  step_s: "{{ [(fade_s / steps) | int, 1] | max }}"
+
+triggers:
+  - trigger: time
+    at: !input start_time
+    id: harmonogram
+  - trigger: time
+    at: !input alarm_datetime
+    id: budzik
+  # Zmiana stanu pomocnika (nowa data/godzina) – ignoruje zmiany samych atrybutów
+  - trigger: state
+    entity_id: !input alarm_datetime
+    to: ~
+    id: budzik_uzbroj
+  - triggers: !input extra_triggers
+
+# Brak warunków na poziomie automatyzacji – cała logika jest w akcjach,
+# dzięki czemu w śladach (traces) widać dokładnie, która gałąź zadziałała.
+conditions: []
+
+actions:
+  # 0a. Zmiana godziny budzika → tylko uzbrojenie, bez sprawdzania innych warunków
+  - if:
+      - condition: template
+        value_template: "{{ trigger.id == 'budzik_uzbroj' }}"
+    then:
+      - if:
+          - condition: template
+            value_template: >
+              {{ use_alarm and auto_arm
+                 and trigger.to_state is not none
+                 and trigger.to_state.state not in ['unknown', 'unavailable', ''] }}
+        then:
+          - action: input_boolean.turn_on
+            target:
+              entity_id: "{{ alarm_armed }}"
+      - stop: Obsłużono zmianę godziny budzika
+
+  # 0b. Warunki uruchomienia świateł
+  - condition: template
+    value_template: "{{ trigger.id != 'harmonogram' or use_time }}"
+  - condition: template
+    value_template: >
+      {{ trigger.id != 'budzik' or (use_alarm and is_state(alarm_armed, 'on')) }}
+  - if:
+      - condition: template
+        value_template: "{{ trigger.id != 'budzik' }}"
+    then:
+      - condition: time
+        weekday: !input weekdays
+  - condition: and
+    conditions: !input extra_conditions
+  - condition: template
+    value_template: >
+      {{ not only_if_off or (lights | select('is_state', 'on') | list | count == 0) }}
+
+  # 0c. Budzik zadziałał → rozbrojenie
+  - if:
+      - condition: template
+        value_template: "{{ trigger.id == 'budzik' }}"
+    then:
+      - action: input_boolean.turn_off
+        target:
+          entity_id: "{{ alarm_armed }}"
+
+  # 0d. Rytm światła: wstrzymanie wybranych świateł przed startem
+  - if:
+      - condition: template
+        value_template: >
+          {{ pause_rytm and integration_entities('rytm') | count > 0 }}
+    then:
+      - action: rytm.pause
+        data:
+          entity_id: "{{ lights }}"
+        # światła spoza grup Rytmu → błąd walidacji, który nie zatrzymuje budzika
+        continue_on_error: true
+
+  # 1. Włączenie z wartościami początkowymi (lub od razu końcowymi przy czasie 0)
+  - action: light.turn_on
+    target:
+      entity_id: "{{ lights }}"
+    data: >
+      {% set b = b_start if fade_s > 0 else b_end %}
+      {% set k = k_start if fade_s > 0 else k_end %}
+      {% set d = {'brightness_pct': b | int} %}
+      {% if set_ct %}{% set d = dict(d, color_temp_kelvin=k | int) %}{% endif %}
+      {{ d }}
+
+  # 2. Płynne przejście do wartości końcowych
+  - if:
+      - condition: template
+        value_template: "{{ fade_s > 0 }}"
+    then:
+      - repeat:
+          count: "{{ steps }}"
+          sequence:
+            - delay:
+                seconds: "{{ step_s }}"
+            - if:
+                - condition: template
+                  value_template: >
+                    {{ stop_if_off and (lights | select('is_state', 'on') | list | count == 0) }}
+              then:
+                - stop: Światła zostały wyłączone w trakcie przejścia
+            - variables:
+                p: "{{ repeat.index / steps }}"
+            - action: light.turn_on
+              target:
+                entity_id: >
+                  {{ lights | select('is_state', 'on') | list if stop_if_off else lights }}
+              data: >
+                {% set d = {
+                  'brightness_pct': (b_start + (b_end - b_start) * p) | round(0) | int,
+                  'transition': step_s
+                } %}
+                {% if set_ct %}
+                  {% set d = dict(d, color_temp_kelvin=(k_start + (k_end - k_start) * p) | round(0) | int) %}
+                {% endif %}
+                {{ d }}

@@ -21,8 +21,24 @@ DEFAULT_SEPARATE: Final = True
 MODE_OFF: Final = "off"
 MODE_MANUAL: Final = "manual"
 MODE_SUN_HOME: Final = "sun_home"
-MODES: Final = [MODE_OFF, MODE_MANUAL, MODE_SUN_HOME]
-ACTIVE_MODES: Final = [MODE_MANUAL, MODE_SUN_HOME]
+MODE_SUN_ZONE: Final = "sun_zone"
+MODES: Final = [MODE_OFF, MODE_MANUAL, MODE_SUN_HOME, MODE_SUN_ZONE]
+ACTIVE_MODES: Final = [MODE_MANUAL, MODE_SUN_HOME, MODE_SUN_ZONE]
+SUN_MODES: Final = [MODE_SUN_HOME, MODE_SUN_ZONE]
+
+# Kształt krzywej
+SHAPE_LINEAR: Final = "linear"
+SHAPE_SMOOTH: Final = "smooth"
+SHAPES: Final = [SHAPE_LINEAR, SHAPE_SMOOTH]
+
+# Co sterować
+CONTROL_BOTH: Final = "both"
+CONTROL_BRIGHTNESS: Final = "brightness"
+CONTROL_COLOR: Final = "color_temp"
+CONTROLS: Final = [CONTROL_BOTH, CONTROL_BRIGHTNESS, CONTROL_COLOR]
+
+# Strefa: encja zone.* albo własne współrzędne
+ZONE_COORDINATES: Final = "coordinates"
 
 # Fazy dnia
 PHASE_NIGHT: Final = "night"
@@ -47,6 +63,14 @@ S_EARLIEST_SUNSET: Final = "earliest_sunset"
 S_RISE_MINUTES: Final = "rise_minutes"
 S_FALL_MINUTES: Final = "fall_minutes"
 S_PAUSED: Final = "paused"
+S_ZONE: Final = "zone"
+S_LATITUDE: Final = "latitude"
+S_LONGITUDE: Final = "longitude"
+S_SLEEP: Final = "sleep"
+S_SLEEP_BRIGHTNESS: Final = "sleep_brightness"
+S_SLEEP_KELVIN: Final = "sleep_kelvin"
+S_SHAPE: Final = "shape"
+S_CONTROL: Final = "control"
 
 DEFAULT_SETTINGS: Final[dict] = {
     S_MODE: MODE_SUN_HOME,
@@ -64,6 +88,14 @@ DEFAULT_SETTINGS: Final[dict] = {
     S_RISE_MINUTES: 60,
     S_FALL_MINUTES: 90,
     S_PAUSED: [],
+    S_ZONE: ZONE_COORDINATES,
+    S_LATITUDE: None,  # None = współrzędne domu
+    S_LONGITUDE: None,
+    S_SLEEP: False,
+    S_SLEEP_BRIGHTNESS: 3,
+    S_SLEEP_KELVIN: 2000,
+    S_SHAPE: SHAPE_LINEAR,
+    S_CONTROL: CONTROL_BOTH,
 }
 
 STORAGE_VERSION: Final = 1
@@ -75,12 +107,11 @@ TRANSITION_GRACE: Final = 10  # s po końcu przejścia, zanim oczekujemy wartoś
 OWN_CONTEXTS_MAX: Final = 256
 
 # Parametry light.turn_on, które oznaczają ręczne ustawienie jasności/barwy
-OVERRIDE_PARAMS: Final = frozenset(
+BRIGHTNESS_PARAMS: Final = frozenset(
+    {"brightness", "brightness_pct", "brightness_step", "brightness_step_pct", "profile"}
+)
+COLOR_PARAMS: Final = frozenset(
     {
-        "brightness",
-        "brightness_pct",
-        "brightness_step",
-        "brightness_step_pct",
         "color_temp",
         "color_temp_kelvin",
         "kelvin",
@@ -95,6 +126,7 @@ OVERRIDE_PARAMS: Final = frozenset(
         "profile",
     }
 )
+OVERRIDE_PARAMS: Final = BRIGHTNESS_PARAMS | COLOR_PARAMS
 
 SERVICE_APPLY: Final = "apply"
 SERVICE_SET_MANUAL: Final = "set_manual"

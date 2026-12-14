@@ -21,6 +21,15 @@ Wymaga Home Assistant 2025.12 lub nowszego.
 | Wyłączony | Rytm nic nie robi. Przełącznik „Rytm” wraca do ostatniego aktywnego trybu. |
 | Ręczny | Suwaki jasności i barwy. Świecące światła zmieniają się od razu, zgaszone dostają wartości przy włączeniu. |
 | Słońce (dom) | Krzywa wg wschodu i zachodu słońca w lokalizacji Home Assistant. |
+| Słońce (inna strefa) | Krzywa wg wschodu i zachodu w wybranej strefie (`zone.*`) albo we własnych współrzędnych. Liczony jest **faktyczny moment**: zachód tam o 21:00 czasu polskiego oznacza zachód o 21:00 u Ciebie. |
+
+**Sen** to osobny przełącznik. Gdy jest włączony, każdy aktywny tryb ustawia stałe wartości snu
+(domyślnie 3 % i 2000 K). W trybie Wyłączony nie robi nic.
+
+**Kształt krzywej**: liniowy albo łagodny (wolny start i koniec przejścia).
+
+**Co sterować**: jasność i barwa, tylko jasność albo tylko barwa. Rytm nie rusza tego, czym nie steruje,
+i nie traktuje zmian w tym zakresie jako przejęcia.
 
 ## Krzywa słońca
 

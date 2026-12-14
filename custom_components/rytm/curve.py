@@ -12,6 +12,7 @@ Model:
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 from datetime import date, datetime, time, timedelta, tzinfo
 
 PHASE_NIGHT = "night"
@@ -80,14 +81,25 @@ def _fraction(now: datetime, start: datetime, end: datetime) -> float:
     return min(max(value, 0.0), 1.0)
 
 
-def position(now: datetime, window: SunWindow) -> float:
+SHAPE_LINEAR = "linear"
+SHAPE_SMOOTH = "smooth"
+
+
+def ease(value: float, shape: str) -> float:
+    """Kształt przejścia: liniowy albo łagodny (wolny start i koniec)."""
+    if shape == SHAPE_SMOOTH:
+        return (1 - math.cos(math.pi * value)) / 2
+    return value
+
+
+def position(now: datetime, window: SunWindow, shape: str = SHAPE_LINEAR) -> float:
     """Pozycja w zakresie 0..1 (0 = wartości nocne, 1 = dzienne).
 
     Gdy okna nachodzą na siebie (bardzo krótki dzień), szczyt jest po prostu
     niższy – krzywa pozostaje ciągła.
     """
-    up = _fraction(now, window.rise_start, window.rise_end)
-    down = _fraction(now, window.fall_start, window.fall_end)
+    up = ease(_fraction(now, window.rise_start, window.rise_end), shape)
+    down = ease(_fraction(now, window.fall_start, window.fall_end), shape)
     return max(0.0, min(up, 1.0 - down))
 
 
@@ -133,6 +145,7 @@ def day_curve(
     k_min: float,
     k_max: float,
     step_min: int = 15,
+    shape: str = SHAPE_LINEAR,
 ) -> list[list[float]]:
     """Punkty krzywej doby: [minuta od północy, jasność %, barwa K].
 
@@ -140,6 +153,18 @@ def day_curve(
     """
     midnight = datetime.combine(day, time(0), tzinfo=tz)
     minutes: set[float] = set(range(0, 24 * 60 + 1, step_min))
+    if shape == SHAPE_SMOOTH:
+        # gęściej w oknach przejść, żeby łagodny kształt był widoczny na wykresie
+        for start, end in (
+            (window.rise_start, window.rise_end),
+            (window.fall_start, window.fall_end),
+        ):
+            first = (start - midnight).total_seconds() / 60
+            last = (end - midnight).total_seconds() / 60
+            for i in range(1, 8):
+                minute = first + (last - first) * i / 8
+                if 0 <= minute <= 24 * 60:
+                    minutes.add(round(minute, 1))
     for edge in (
         window.rise_start,
         window.rise_end,
@@ -152,6 +177,6 @@ def day_curve(
     points: list[list[float]] = []
     for minute in sorted(minutes):
         moment = midnight + timedelta(minutes=minute)
-        b, k = interpolate(position(moment, window), b_min, b_max, k_min, k_max)
+        b, k = interpolate(position(moment, window, shape), b_min, b_max, k_min, k_max)
         points.append([minute, round(b, 1), k])
     return points

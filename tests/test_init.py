@@ -241,3 +241,40 @@ async def test_polish_entity_ids_match_dashboard(hass, hass_storage):
     ids = set(re.findall(r"\b(?:sensor|switch|select|number|time|button)\.salon_[a-z_]+", panel))
     missing = sorted(eid for eid in ids if hass.states.get(eid) is None)
     assert not missing
+
+
+async def test_card_attributes(hass, hass_storage):
+    light_on(hass, L1)
+    light_off(hass, L2)
+    await setup(hass, hass_storage)
+    attrs = hass.states.get("sensor.salon_phase_of_day").attributes
+    assert attrs["group"] == "Salon"
+    assert attrs["lights"] == [L1, L2]
+    assert attrs["target_source"] == "manual"
+    assert attrs["target_brightness"] == 50 and attrs["target_kelvin"] == 2000
+    for key in ("sunrise", "sunset", "rise_start", "fall_end", "curve", "paused"):
+        assert key in attrs
+
+
+def test_frontend_file_defines_cards():
+    import pathlib
+
+    js = (
+        pathlib.Path(__file__).parents[1] / "custom_components" / "rytm" / "frontend" / "rytm-cards.js"
+    ).read_text(encoding="utf-8")
+    assert 'customElements.define("rytm-3d-card"' in js
+
+
+async def test_frontend_registration(hass):
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    from custom_components.rytm import _async_register_frontend
+
+    hass.http = MagicMock(async_register_static_paths=AsyncMock())
+    hass.config.components.add("frontend")
+    with patch("homeassistant.components.frontend.add_extra_js_url") as add_js:
+        await _async_register_frontend(hass)
+    paths = hass.http.async_register_static_paths.call_args[0][0]
+    assert paths[0].url_path == "/rytm_static"
+    url = add_js.call_args[0][1]
+    assert url.startswith("/rytm_static/rytm-cards.js?v=")

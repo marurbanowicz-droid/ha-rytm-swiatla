@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import hashlib
+import logging
+from pathlib import Path
 
 import voluptuous as vol
 
@@ -38,6 +41,12 @@ PLATFORMS: list[Platform] = [
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
+_LOGGER = logging.getLogger(__name__)
+
+FRONTEND_URL = "/rytm_static"
+FRONTEND_DIR = Path(__file__).parent / "frontend"
+FRONTEND_FILE = "rytm-cards.js"
+
 
 @dataclass
 class RytmData:
@@ -51,9 +60,37 @@ type RytmConfigEntry = ConfigEntry[RytmData]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Zarejestruj usługi integracji."""
+    """Zarejestruj usługi integracji i karty Lovelace."""
     _register_services(hass)
+    await _async_register_frontend(hass)
     return True
+
+
+def _file_hash(path: Path) -> str:
+    return hashlib.sha1(path.read_bytes()).hexdigest()[:10]
+
+
+async def _async_register_frontend(hass: HomeAssistant) -> None:
+    """Serwuj karty z integracji i wczytuj je w interfejsie.
+
+    Nie trzeba dodawać zasobu Lovelace ani instalować karty osobno w HACS.
+    """
+    if getattr(hass, "http", None) is None or "frontend" not in hass.config.components:
+        return
+    # Import tutaj: http/frontend są tylko after_dependencies.
+    from homeassistant.components.frontend import add_extra_js_url  # noqa: PLC0415
+    from homeassistant.components.http import StaticPathConfig  # noqa: PLC0415
+
+    digest = await hass.async_add_executor_job(
+        _file_hash, FRONTEND_DIR / FRONTEND_FILE
+    )
+    try:
+        await hass.http.async_register_static_paths(
+            [StaticPathConfig(FRONTEND_URL, str(FRONTEND_DIR), True)]
+        )
+    except RuntimeError:
+        _LOGGER.debug("Ścieżka %s już zarejestrowana", FRONTEND_URL)
+    add_extra_js_url(hass, f"{FRONTEND_URL}/{FRONTEND_FILE}?v={digest}")
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: RytmConfigEntry) -> bool:

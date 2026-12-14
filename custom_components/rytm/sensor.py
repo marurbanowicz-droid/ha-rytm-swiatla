@@ -10,7 +10,7 @@ from homeassistant.components.sensor import (
     SensorEntity,
     SensorStateClass,
 )
-from homeassistant.const import PERCENTAGE
+from homeassistant.const import MATCH_ALL, PERCENTAGE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -110,9 +110,7 @@ class RytmPhaseSensor(RytmEntity, SensorEntity):
 
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_options = PHASES
-    _unrecorded_attributes = frozenset(
-        {"curve", "rise_start", "rise_end", "fall_start", "fall_end"}
-    )
+    _unrecorded_attributes = frozenset({MATCH_ALL})
 
     @property
     def native_value(self) -> str:
@@ -121,15 +119,8 @@ class RytmPhaseSensor(RytmEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """Granice przejść i punkty krzywej [minuta, jasność %, barwa K]."""
-        w = self.controller.window()
-        return {
-            "rise_start": w.rise_start.isoformat(),
-            "rise_end": w.rise_end.isoformat(),
-            "fall_start": w.fall_start.isoformat(),
-            "fall_end": w.fall_end.isoformat(),
-            "curve": self.controller.day_curve(),
-        }
+        """Dane dla kart Lovelace: granice przejść, krzywa doby, cel, światła."""
+        return self.controller.card_data()
 
 
 class RytmSunEventSensor(RytmEntity, SensorEntity):

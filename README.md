@@ -65,6 +65,26 @@ przyciski Zastosuj i Wznów.
 
 Gotowy widok Sekcje: [`dashboards/rytm_panel.yaml`](dashboards/rytm_panel.yaml).
 
+### Wykres 3D doby
+
+Karta jest dostarczana razem z integracją, więc nie trzeba jej instalować osobno ani dodawać zasobu.
+Po aktualizacji i restarcie HA odśwież przeglądarkę (Ctrl+F5), a potem
+**Dodaj kartę → „Rytm – wykres 3D”** albo w YAML:
+
+```yaml
+type: custom:rytm-3d-card
+entity: sensor.salon_faza_dnia   # sensor „Faza dnia” grupy
+height: 340                      # opcjonalnie
+title: Salon                     # opcjonalnie
+```
+
+- Oś pozioma to czas, pionowa to jasność, a w głąb jest barwa.
+- Kolorowa linia to krzywa doby. Szare linie na podłodze i tylnej ścianie to jej rzuty.
+- Pomarańczowe płaszczyzny to początek i koniec narastania, fioletowe to opadania. ☀ oznacza efektywny wschód i zachód.
+- Pusty okrąg to cel Rytmu w tej chwili, a kropki to świecące światła. Puste kropki to światła wstrzymane, kwadraty to światła bez regulacji barwy. „×2” oznacza dwa światła o tych samych wartościach.
+- W trybie Ręczny krzywa jest wyblakła, a wartości ręczne pokazuje przerywana linia.
+- Karta służy tylko do podglądu. Przeciągnięcie obraca widok, a dwuklik go resetuje.
+
 ## Licencja
 
 MIT

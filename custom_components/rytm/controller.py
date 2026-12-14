@@ -320,6 +320,41 @@ class GroupController:
             float(s[S_KELVIN_MAX]),
         )
 
+    def target_source(self) -> str:
+        """Skąd pochodzi cel: sun / manual / off."""
+        if self.mode == MODE_MANUAL:
+            return "manual"
+        if self.mode == MODE_SUN_HOME:
+            return "sun"
+        return "off"
+
+    def card_data(self) -> dict[str, Any]:
+        """Atrybuty dla kart Lovelace (wykres 3D, karta z paskami)."""
+        now = dt_util.now()
+        w = self.window(now)
+        s = self.settings
+        tgt = self.target(now)
+        return {
+            "group": self.name,
+            "mode": self.mode,
+            "target_source": self.target_source(),
+            "target_brightness": None if tgt is None else round(tgt[0], 1),
+            "target_kelvin": None if tgt is None else tgt[1],
+            "brightness_min": s[S_BRIGHTNESS_MIN],
+            "brightness_max": s[S_BRIGHTNESS_MAX],
+            "kelvin_min": s[S_KELVIN_MIN],
+            "kelvin_max": s[S_KELVIN_MAX],
+            "sunrise": w.sunrise.isoformat(),
+            "sunset": w.sunset.isoformat(),
+            "rise_start": w.rise_start.isoformat(),
+            "rise_end": w.rise_end.isoformat(),
+            "fall_start": w.fall_start.isoformat(),
+            "fall_end": w.fall_end.isoformat(),
+            "lights": list(self.lights),
+            "paused": sorted(self.paused),
+            "curve": self.day_curve(),
+        }
+
     # ------------------------------------------------------------- wstrzymanie
     def _save_paused(self) -> None:
         self.settings[S_PAUSED] = sorted(self.paused)

@@ -2,11 +2,12 @@
  * Rytm światła – karty Lovelace.
  * Plik jest serwowany przez integrację i ładowany automatycznie.
  *
- *   type: custom:rytm-3d-card
+ *   type: custom:rytm-card       – paski min–akt.–max + wykres doby
+ *   type: custom:rytm-3d-card    – wykres 3D doby
  *   entity: sensor.salon_faza_dnia
  */
 
-const RYTM_VERSION = "0.3.0";
+const RYTM_VERSION = "0.4.0";
 
 const I18N = {
   pl: {
@@ -30,6 +31,16 @@ const I18N = {
     height: "Wysokość wykresu",
     no_entity: "Nie znaleziono encji",
     no_curve: "Brak danych krzywej – zaktualizuj integrację Rytm światła i zrestartuj HA.",
+    bar_b: "Jasność",
+    bar_k: "Barwa",
+    card: "Rytm – grupa",
+    card_desc: "Paski jasności i barwy (min – teraz – max) oraz wykres doby.",
+    show_chart: "Pokaż wykres doby",
+    chart_height: "Wysokość wykresu doby",
+    paused_n: "Wstrzymane",
+    resume: "Wznów",
+    lights_on: "świeci",
+    range: "zakres",
     card_3d: "Rytm – wykres 3D",
     card_3d_desc: "Doba w 3D: czas, jasność i barwa, z pozycją każdego świecącego światła.",
   },
@@ -54,6 +65,16 @@ const I18N = {
     height: "Chart height",
     no_entity: "Entity not found",
     no_curve: "No curve data – update the Light rhythm integration and restart HA.",
+    bar_b: "Brightness",
+    bar_k: "Colour",
+    card: "Rhythm – group",
+    card_desc: "Brightness and colour bars (min – now – max) and the day chart.",
+    show_chart: "Show day chart",
+    chart_height: "Day chart height",
+    paused_n: "Paused",
+    resume: "Resume",
+    lights_on: "on",
+    range: "range",
     card_3d: "Rhythm – 3D chart",
     card_3d_desc: "The day in 3D: time, brightness and colour, with every light that is on.",
   },
@@ -637,8 +658,16 @@ class Rytm3DCardEditor extends HTMLElement {
       this.appendChild(this._form);
     }
     this._form.hass = this._hass;
-    this._form.data = { height: 320, ...this._config };
-    this._form.schema = [
+    this._form.data = { ...this._defaults(), ...this._config };
+    this._form.schema = this._schema();
+  }
+
+  _defaults() {
+    return { height: 320 };
+  }
+
+  _schema() {
+    return [
       { name: "entity", required: true, selector: { entity: { integration: "rytm", domain: "sensor", device_class: "enum" } } },
       { name: "title", selector: { text: {} } },
       { name: "height", selector: { number: { min: 200, max: 900, step: 10, mode: "box", unit_of_measurement: "px" } } },
@@ -646,11 +675,451 @@ class Rytm3DCardEditor extends HTMLElement {
   }
 }
 
+
+/* ------------------------------------------------- karta z paskami (etap 3) */
+
+// Encje tej samej grupy (urządzenia) po kluczu tłumaczenia.
+function siblings(hass, entityId) {
+  const reg = hass.entities?.[entityId];
+  const out = {};
+  if (!reg?.device_id) return out;
+  for (const e of Object.values(hass.entities)) {
+    if (e.device_id === reg.device_id && e.platform === "rytm" && e.translation_key) {
+      out[`${e.entity_id.split(".")[0]}.${e.translation_key}`] = e.entity_id;
+    }
+  }
+  return out;
+}
+
+const fireMoreInfo = (node, entityId) =>
+  node.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId }, bubbles: true, composed: true }));
+
+class RytmCard extends HTMLElement {
+  static getStubConfig(hass) {
+    return Rytm3DCard.getStubConfig(hass);
+  }
+
+  static getConfigElement() {
+    return document.createElement("rytm-card-editor");
+  }
+
+  setConfig(config) {
+    if (!config || !config.entity) throw new Error("entity: sensor „Faza dnia” grupy Rytmu");
+    this._config = { show_chart: true, chart_height: 150, ...config };
+    this._dirty = true;
+    this._schedule();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    const st = hass.states[this._config?.entity];
+    const ids = [this._config?.entity, ...(st?.attributes?.lights || []), ...Object.values(siblings(hass, this._config?.entity))];
+    const refs = ids.map((id) => hass.states[id]);
+    if (!this._refs || refs.length !== this._refs.length || refs.some((r, i) => r !== this._refs[i])) {
+      this._refs = refs;
+      this._dirty = true;
+      this._schedule();
+    }
+  }
+
+  getCardSize() {
+    return 4 + (this._config?.show_chart ? Math.ceil(this._config.chart_height / 50) : 0);
+  }
+
+  getGridOptions() {
+    return { columns: 12, min_columns: 6, rows: "auto" };
+  }
+
+  connectedCallback() {
+    if (!this._root) this._build();
+    this._ro = new ResizeObserver(() => {
+      this._dirty = true;
+      this._schedule();
+    });
+    this._ro.observe(this._root.querySelector(".chart"));
+    this._timer = setInterval(() => {
+      this._dirty = true;
+      this._schedule();
+    }, 60000);
+    this._schedule();
+  }
+
+  disconnectedCallback() {
+    this._ro?.disconnect();
+    clearInterval(this._timer);
+  }
+
+  _schedule() {
+    if (this._raf) return;
+    this._raf = requestAnimationFrame(() => {
+      this._raf = null;
+      if (this._dirty) {
+        this._dirty = false;
+        this._render();
+      }
+    });
+  }
+
+  _build() {
+    this._root = this.attachShadow({ mode: "open" });
+    this._root.innerHTML = `
+      <style>
+        :host { display: block; }
+        ha-card { display: block; padding: 12px 16px 14px; }
+        .head { display: flex; align-items: center; gap: 8px; }
+        .title { font-size: 1.15em; font-weight: 500; color: var(--primary-text-color); flex: 1;
+                 overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .chip { font-size: 12px; padding: 3px 10px; border-radius: 12px; cursor: pointer; white-space: nowrap;
+                background: rgba(127,127,127,.12); color: var(--primary-text-color); border: none; font-family: inherit; }
+        .chip.warn { background: rgba(255,152,0,.18); }
+        .chip[hidden] { display: none; }
+        .row { margin-top: 12px; }
+        .lbl { display: flex; justify-content: space-between; font-size: 13px; color: var(--secondary-text-color);
+               margin-bottom: 6px; }
+        .lbl b { color: var(--primary-text-color); font-weight: 500; font-size: 15px; }
+        .track { position: relative; height: 10px; border-radius: 5px; background: rgba(127,127,127,.15); }
+        .range { position: absolute; top: 0; bottom: 0; border-radius: 5px; }
+        .mark { position: absolute; top: -5px; width: 20px; height: 20px; margin-left: -10px; border-radius: 50%;
+                box-sizing: border-box; border: 3px solid var(--card-background-color, #fff);
+                box-shadow: 0 0 0 1.5px var(--primary-text-color); }
+        .ldot { position: absolute; top: 14px; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%;
+                box-sizing: border-box; }
+        .ends { display: flex; justify-content: space-between; font-size: 11px; color: var(--secondary-text-color);
+                margin-top: 12px; }
+        .chart { position: relative; margin-top: 14px; }
+        canvas { display: block; width: 100%; }
+        .tip { position: absolute; pointer-events: none; padding: 3px 7px; border-radius: 6px; font-size: 12px;
+               background: var(--card-background-color, #fff); color: var(--primary-text-color);
+               border: 1px solid var(--divider-color, #ccc); white-space: nowrap; display: none; }
+        .foot { display: flex; gap: 16px; margin-top: 8px; font-size: 12px; color: var(--secondary-text-color); flex-wrap: wrap; }
+        .off { opacity: .55; }
+      </style>
+      <ha-card>
+        <div class="head">
+          <span class="title"></span>
+          <button class="chip sleep" hidden></button>
+          <button class="chip paused warn" hidden></button>
+          <button class="chip mode"></button>
+        </div>
+        <div class="body">
+          <div class="row b">
+            <div class="lbl"><span class="name"></span><b class="val"></b></div>
+            <div class="track"><div class="range"></div><div class="dots"></div><div class="mark"></div></div>
+            <div class="ends"><span class="lo"></span><span class="hi"></span></div>
+          </div>
+          <div class="row k">
+            <div class="lbl"><span class="name"></span><b class="val"></b></div>
+            <div class="track"><div class="range"></div><div class="dots"></div><div class="mark"></div></div>
+            <div class="ends"><span class="lo"></span><span class="hi"></span></div>
+          </div>
+          <div class="chart"><canvas></canvas><div class="tip"></div></div>
+          <div class="foot"></div>
+        </div>
+      </ha-card>`;
+    const q = (s) => this._root.querySelector(s);
+    const more = (key) => {
+      const id = this._sib?.[key];
+      if (id) fireMoreInfo(this, id);
+    };
+    q(".mode").addEventListener("click", () => more("select.mode"));
+    q(".sleep").addEventListener("click", () => more("switch.sleep"));
+    q(".paused").addEventListener("click", () => {
+      const btn = this._sib?.["button.resume"];
+      if (btn) this._hass.callService("button", "press", { entity_id: btn });
+    });
+    const canvas = q("canvas");
+    canvas.addEventListener("pointermove", (e) => this._hover(e));
+    canvas.addEventListener("pointerdown", (e) => this._hover(e));
+    canvas.addEventListener("pointerleave", () => (q(".tip").style.display = "none"));
+  }
+
+  _hover(e) {
+    const tip = this._root.querySelector(".tip");
+    const c = this._root.querySelector("canvas");
+    const r = c.getBoundingClientRect();
+    const x = e.clientX - r.left;
+    const pts = this._chartPts || [];
+    if (!pts.length) return;
+    let best = pts[0];
+    for (const p of pts) if (Math.abs(p.x - x) < Math.abs(best.x - x)) best = p;
+    tip.textContent = best.text;
+    tip.style.display = "block";
+    const w = tip.offsetWidth;
+    tip.style.left = `${Math.min(Math.max(best.x - w / 2, 0), r.width - w)}px`;
+    tip.style.top = `${Math.max(best.y - 30, 0)}px`;
+  }
+
+  _bar(row, opts) {
+    const { name, value, unit, lo, hi, scaleLo, scaleHi, gradient, rangeColor, markColor, dots } = opts;
+    const pos = (v) => `${(100 * (Math.min(Math.max(v, scaleLo), scaleHi) - scaleLo)) / (scaleHi - scaleLo)}%`;
+    row.querySelector(".name").textContent = name;
+    row.querySelector(".val").textContent = value == null ? "–" : `${Math.round(value)} ${unit}`;
+    const track = row.querySelector(".track");
+    track.style.background = gradient ? gradient : "rgba(127,127,127,.15)";
+    track.style.opacity = gradient ? "1" : "";
+    const range = row.querySelector(".range");
+    range.style.left = pos(lo);
+    range.style.width = `calc(${pos(hi)} - ${pos(lo)})`;
+    range.style.background = rangeColor;
+    range.style.boxShadow = gradient ? "inset 0 0 0 2px var(--primary-text-color)" : "";
+    const mark = row.querySelector(".mark");
+    mark.style.display = value == null ? "none" : "block";
+    if (value != null) {
+      mark.style.left = pos(value);
+      mark.style.background = markColor;
+    }
+    const dotsEl = row.querySelector(".dots");
+    dotsEl.innerHTML = "";
+    for (const d of dots) {
+      const el = document.createElement("div");
+      el.className = "ldot";
+      el.style.left = pos(d.v);
+      if (d.paused) el.style.border = `2px solid ${d.color}`;
+      else el.style.background = d.color;
+      el.title = d.title;
+      dotsEl.appendChild(el);
+    }
+    row.querySelector(".lo").textContent = `${t(this._hass, "range")}: ${Math.round(lo)} – ${Math.round(hi)} ${unit}`;
+    row.querySelector(".hi").textContent = `${Math.round(scaleLo)} – ${Math.round(scaleHi)} ${unit}`;
+  }
+
+  _render() {
+    if (!this._root || !this._hass || !this._config) return;
+    const hass = this._hass;
+    const q = (s) => this._root.querySelector(s);
+    const st = hass.states[this._config.entity];
+    const a = st?.attributes || {};
+    this._sib = siblings(hass, this._config.entity);
+    q(".title").textContent = this._config.title || a.group || "Rytm";
+    const body = q(".body");
+    if (!st || !Array.isArray(a.curve)) {
+      body.innerHTML = `<div style="padding:8px 0;color:var(--secondary-text-color)">${
+        st ? t(hass, "no_curve") : `${t(hass, "no_entity")}: ${this._config.entity}`
+      }</div>`;
+      return;
+    }
+    const source = a.target_source || "sun";
+    body.classList.toggle("off", source === "off");
+
+    const modeId = this._sib["select.mode"];
+    const modeSt = modeId && hass.states[modeId];
+    const modeChip = q(".mode");
+    modeChip.textContent = modeSt && hass.formatEntityState ? hass.formatEntityState(modeSt) : a.mode;
+    const sleepChip = q(".sleep");
+    sleepChip.hidden = !a.sleep;
+    sleepChip.textContent = `☾ ${t(hass, "mode_sleep")}`;
+    const pausedChip = q(".paused");
+    const nPaused = (a.paused || []).length;
+    pausedChip.hidden = nPaused === 0;
+    pausedChip.textContent = `${t(hass, "paused_n")}: ${nPaused} · ${t(hass, "resume")}`;
+
+    const paused = new Set(a.paused || []);
+    const lights = (a.lights || [])
+      .map((id) => ({ id, s: hass.states[id] }))
+      .filter((l) => l.s?.state === "on")
+      .map(({ id, s }) => ({
+        id,
+        name: s.attributes.friendly_name || id,
+        b: s.attributes.brightness != null ? (s.attributes.brightness / 255) * 100 : 100,
+        k: s.attributes.color_mode === "color_temp" ? s.attributes.color_temp_kelvin : null,
+        paused: paused.has(id),
+      }));
+
+    const tb = a.target_brightness;
+    const tk = a.target_kelvin;
+    const kc = (k) => rgb(kelvinRgb(k));
+    this._bar(q(".row.b"), {
+      name: t(hass, "bar_b"),
+      value: tb,
+      unit: "%",
+      lo: a.brightness_min,
+      hi: a.brightness_max,
+      scaleLo: 0,
+      scaleHi: 100,
+      rangeColor: "linear-gradient(90deg, rgba(255,193,7,.35), rgba(255,193,7,.9))",
+      markColor: tk ? kc(tk) : "#ffc107",
+      dots: lights.map((l) => ({
+        v: l.b, paused: l.paused, color: l.k ? kc(l.k) : "#9e9e9e",
+        title: `${l.name}: ${Math.round(l.b)} %`,
+      })),
+    });
+    const kScaleLo = Math.min(2000, a.kelvin_min);
+    const kScaleHi = Math.max(6500, a.kelvin_max);
+    const stops = [];
+    for (let i = 0; i <= 10; i++) {
+      const m = 1e6 / kScaleLo + ((1e6 / kScaleHi - 1e6 / kScaleLo) * i) / 10;
+      const k = 1e6 / m;
+      const pct = (100 * (k - kScaleLo)) / (kScaleHi - kScaleLo);
+      stops.push(`${kc(k)} ${pct.toFixed(1)}%`);
+    }
+    this._bar(q(".row.k"), {
+      name: t(hass, "bar_k"),
+      value: tk,
+      unit: "K",
+      lo: a.kelvin_min,
+      hi: a.kelvin_max,
+      scaleLo: kScaleLo,
+      scaleHi: kScaleHi,
+      gradient: `linear-gradient(90deg, ${stops.join(", ")})`,
+      rangeColor: "transparent",
+      markColor: tk ? kc(tk) : "#9e9e9e",
+      dots: lights
+        .filter((l) => l.k)
+        .map((l) => ({ v: l.k, paused: l.paused, color: "var(--primary-text-color)", title: `${l.name}: ${l.k} K` })),
+    });
+
+    const tz = hass.config?.time_zone;
+    const foot = q(".foot");
+    const sr = isoMinutes(a.sunrise, tz);
+    const ss = isoMinutes(a.sunset, tz, a.rise_start);
+    foot.textContent = "";
+    const add = (txt) => {
+      const sp = document.createElement("span");
+      sp.textContent = txt;
+      foot.appendChild(sp);
+    };
+    add(`☀↑ ${hhmm(sr)}   ☀↓ ${hhmm(ss)}`);
+    add(`${lights.length}/${(a.lights || []).length} ${t(hass, "lights_on")}`);
+    if (hass.formatEntityState) add(hass.formatEntityState(st));
+
+    const chart = q(".chart");
+    chart.style.display = this._config.show_chart ? "" : "none";
+    if (this._config.show_chart) this._drawChart(a, tz, source);
+  }
+
+  _drawChart(a, tz, source) {
+    const canvas = this._root.querySelector("canvas");
+    const W = this._root.querySelector(".chart").clientWidth;
+    const H = this._config.chart_height;
+    if (!W) return;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.style.height = `${H}px`;
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    const cs = getComputedStyle(this);
+    const text = cs.getPropertyValue("--secondary-text-color").trim() || "#727272";
+    const strong = cs.getPropertyValue("--primary-text-color").trim() || "#212121";
+    const pad = { l: 28, r: 6, t: 8, b: 18 };
+    const X = (m) => pad.l + ((W - pad.l - pad.r) * m) / 1440;
+    const Y = (b) => pad.t + ((H - pad.t - pad.b) * (100 - b)) / 100;
+    ctx.font = "10px Roboto, Noto, sans-serif";
+    ctx.fillStyle = text;
+    ctx.strokeStyle = "rgba(127,127,127,.2)";
+    ctx.lineWidth = 1;
+    for (let b = 0; b <= 100; b += 50) {
+      ctx.beginPath();
+      ctx.moveTo(pad.l, Y(b));
+      ctx.lineTo(W - pad.r, Y(b));
+      ctx.stroke();
+      ctx.textAlign = "right";
+      ctx.textBaseline = "middle";
+      ctx.fillText(`${b}%`, pad.l - 4, Y(b));
+    }
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    for (let h = 0; h <= 24; h += 3) ctx.fillText(`${h}`, X(h * 60), H - pad.b + 4);
+
+    const band = (m1, m2, c) => {
+      if (m1 == null || m2 == null) return;
+      const a1 = Math.max(0, m1);
+      const a2 = Math.min(1440, m2);
+      if (a2 <= a1) return;
+      ctx.fillStyle = rgb(c, 0.12);
+      ctx.fillRect(X(a1), pad.t, X(a2) - X(a1), H - pad.t - pad.b);
+    };
+    const day = a.rise_start;
+    band(isoMinutes(a.rise_start, tz), isoMinutes(a.rise_end, tz, day), [235, 140, 30]);
+    band(isoMinutes(a.fall_start, tz, day), isoMinutes(a.fall_end, tz, day), [130, 95, 220]);
+
+    const curve = a.curve.filter((p) => p[0] >= 0 && p[0] <= 1440);
+    // wypełnienie pod krzywą gradientem barwy
+    const grad = ctx.createLinearGradient(X(0), 0, X(1440), 0);
+    curve.forEach(([m, , k]) => grad.addColorStop(m / 1440, rgb(kelvinRgb(k), source === "sun" ? 0.35 : 0.12)));
+    ctx.beginPath();
+    ctx.moveTo(X(curve[0][0]), Y(0));
+    curve.forEach(([m, b]) => ctx.lineTo(X(m), Y(b)));
+    ctx.lineTo(X(curve[curve.length - 1][0]), Y(0));
+    ctx.closePath();
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.globalAlpha = source === "sun" ? 1 : 0.35;
+    ctx.lineWidth = 2.5;
+    ctx.lineJoin = "round";
+    for (let i = 1; i < curve.length; i++) {
+      ctx.beginPath();
+      ctx.moveTo(X(curve[i - 1][0]), Y(curve[i - 1][1]));
+      ctx.lineTo(X(curve[i][0]), Y(curve[i][1]));
+      ctx.strokeStyle = source === "off" ? "#9e9e9e" : rgb(kelvinRgb((curve[i - 1][2] + curve[i][2]) / 2));
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
+    const tb = a.target_brightness;
+    const tk = a.target_kelvin;
+    if (source !== "sun" && source !== "off" && tb != null) {
+      ctx.setLineDash([6, 4]);
+      ctx.strokeStyle = rgb(kelvinRgb(tk));
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(X(0), Y(tb));
+      ctx.lineTo(X(1440), Y(tb));
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    const mNow = minutesInTz(new Date(), tz);
+    ctx.strokeStyle = strong;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([2, 3]);
+    ctx.beginPath();
+    ctx.moveTo(X(mNow), pad.t);
+    ctx.lineTo(X(mNow), H - pad.b);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if (source !== "off" && tb != null) {
+      ctx.beginPath();
+      ctx.arc(X(mNow), Y(tb), 5, 0, 2 * Math.PI);
+      ctx.fillStyle = rgb(kelvinRgb(tk));
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = strong;
+      ctx.stroke();
+    }
+    this._chartPts = curve.map(([m, b, k]) => ({ x: X(m), y: Y(b), text: `${hhmm(m)} · ${Math.round(b)} % · ${k} K` }));
+  }
+}
+
+class RytmCardEditor extends Rytm3DCardEditor {
+  _schema() {
+    return [
+      { name: "entity", required: true, selector: { entity: { integration: "rytm", domain: "sensor", device_class: "enum" } } },
+      { name: "title", selector: { text: {} } },
+      { name: "show_chart", selector: { boolean: {} } },
+      { name: "chart_height", selector: { number: { min: 80, max: 400, step: 10, mode: "box", unit_of_measurement: "px" } } },
+    ];
+  }
+
+  _defaults() {
+    return { show_chart: true, chart_height: 150 };
+  }
+}
+
 if (!customElements.get("rytm-3d-card")) {
   customElements.define("rytm-3d-card", Rytm3DCard);
   customElements.define("rytm-3d-card-editor", Rytm3DCardEditor);
+  customElements.define("rytm-card", RytmCard);
+  customElements.define("rytm-card-editor", RytmCardEditor);
   window.customCards = window.customCards || [];
   const plUi = (navigator.language || "").toLowerCase().startsWith("pl");
+  window.customCards.push({
+    type: "rytm-card",
+    name: plUi ? I18N.pl.card : I18N.en.card,
+    description: plUi ? I18N.pl.card_desc : I18N.en.card_desc,
+    preview: true,
+    documentationURL: "https://github.com/marurbanowicz-droid/ha-rytm-swiatla",
+  });
   window.customCards.push({
     type: "rytm-3d-card",
     name: plUi ? I18N.pl.card_3d : I18N.en.card_3d,

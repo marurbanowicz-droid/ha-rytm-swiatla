@@ -68,6 +68,9 @@
     "switch": {
       "enabled": {
         "name": "Rhythm"
+      },
+      "sleep": {
+        "name": "Sleep"
       }
     },
     "select": {
@@ -76,7 +79,34 @@
         "state": {
           "off": "Off",
           "manual": "Manual",
-          "sun_home": "Sun (home)"
+          "sun_home": "Sun (home)",
+          "sun_zone": "Sun (other zone)"
+        }
+      },
+      "zone": {
+        "name": "Zone",
+        "state": {
+          "coordinates": "Coordinates"
+        },
+        "state_attributes": {
+          "zone_entity": {
+            "name": "Zone entity"
+          }
+        }
+      },
+      "curve_shape": {
+        "name": "Curve shape",
+        "state": {
+          "linear": "Linear",
+          "smooth": "Smooth"
+        }
+      },
+      "control": {
+        "name": "Control",
+        "state": {
+          "both": "Brightness and colour",
+          "brightness": "Brightness only",
+          "color_temp": "Colour only"
         }
       }
     },
@@ -110,6 +140,18 @@
       },
       "fall_duration": {
         "name": "Ramp-down duration"
+      },
+      "sleep_brightness": {
+        "name": "Sleep brightness"
+      },
+      "sleep_color_temp": {
+        "name": "Sleep colour temperature"
+      },
+      "latitude": {
+        "name": "Latitude"
+      },
+      "longitude": {
+        "name": "Longitude"
       }
     },
     "time": {

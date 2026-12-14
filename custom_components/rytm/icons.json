@@ -1,35 +1,104 @@
 {
   "entity": {
-    "switch": { "enabled": { "default": "mdi:sun-clock" } },
+    "switch": {
+      "enabled": {
+        "default": "mdi:sun-clock"
+      },
+      "sleep": {
+        "default": "mdi:sleep",
+        "state": {
+          "off": "mdi:sleep-off"
+        }
+      }
+    },
     "select": {
       "mode": {
         "default": "mdi:theme-light-dark",
         "state": {
           "off": "mdi:power-off",
           "manual": "mdi:tune-vertical",
-          "sun_home": "mdi:weather-sunset"
+          "sun_home": "mdi:weather-sunset",
+          "sun_zone": "mdi:earth"
+        }
+      },
+      "zone": {
+        "default": "mdi:map-marker-radius"
+      },
+      "curve_shape": {
+        "default": "mdi:chart-bell-curve-cumulative",
+        "state": {
+          "linear": "mdi:chart-line-variant",
+          "smooth": "mdi:chart-bell-curve-cumulative"
+        }
+      },
+      "control": {
+        "default": "mdi:tune",
+        "state": {
+          "both": "mdi:tune",
+          "brightness": "mdi:brightness-6",
+          "color_temp": "mdi:thermometer"
         }
       }
     },
     "number": {
-      "manual_brightness": { "default": "mdi:brightness-6" },
-      "manual_color_temp": { "default": "mdi:thermometer" },
-      "brightness_min": { "default": "mdi:brightness-4" },
-      "brightness_max": { "default": "mdi:brightness-7" },
-      "color_temp_min": { "default": "mdi:thermometer-low" },
-      "color_temp_max": { "default": "mdi:thermometer-high" },
-      "sunrise_offset": { "default": "mdi:weather-sunset-up" },
-      "sunset_offset": { "default": "mdi:weather-sunset-down" },
-      "rise_duration": { "default": "mdi:timer-sand" },
-      "fall_duration": { "default": "mdi:timer-sand" }
+      "manual_brightness": {
+        "default": "mdi:brightness-6"
+      },
+      "manual_color_temp": {
+        "default": "mdi:thermometer"
+      },
+      "brightness_min": {
+        "default": "mdi:brightness-4"
+      },
+      "brightness_max": {
+        "default": "mdi:brightness-7"
+      },
+      "color_temp_min": {
+        "default": "mdi:thermometer-low"
+      },
+      "color_temp_max": {
+        "default": "mdi:thermometer-high"
+      },
+      "sunrise_offset": {
+        "default": "mdi:weather-sunset-up"
+      },
+      "sunset_offset": {
+        "default": "mdi:weather-sunset-down"
+      },
+      "rise_duration": {
+        "default": "mdi:timer-sand"
+      },
+      "fall_duration": {
+        "default": "mdi:timer-sand"
+      },
+      "sleep_brightness": {
+        "default": "mdi:weather-night"
+      },
+      "sleep_color_temp": {
+        "default": "mdi:thermometer-low"
+      },
+      "latitude": {
+        "default": "mdi:latitude"
+      },
+      "longitude": {
+        "default": "mdi:longitude"
+      }
     },
     "time": {
-      "latest_sunrise": { "default": "mdi:weather-sunset-up" },
-      "earliest_sunset": { "default": "mdi:weather-sunset-down" }
+      "latest_sunrise": {
+        "default": "mdi:weather-sunset-up"
+      },
+      "earliest_sunset": {
+        "default": "mdi:weather-sunset-down"
+      }
     },
     "sensor": {
-      "current_brightness": { "default": "mdi:brightness-6" },
-      "current_color_temp": { "default": "mdi:thermometer" },
+      "current_brightness": {
+        "default": "mdi:brightness-6"
+      },
+      "current_color_temp": {
+        "default": "mdi:thermometer"
+      },
       "phase": {
         "default": "mdi:sun-clock",
         "state": {
@@ -39,19 +108,37 @@
           "sunset": "mdi:weather-sunset-down"
         }
       },
-      "sunrise_effective": { "default": "mdi:weather-sunset-up" },
-      "sunset_effective": { "default": "mdi:weather-sunset-down" },
-      "paused_count": { "default": "mdi:pause-circle-outline" }
+      "sunrise_effective": {
+        "default": "mdi:weather-sunset-up"
+      },
+      "sunset_effective": {
+        "default": "mdi:weather-sunset-down"
+      },
+      "paused_count": {
+        "default": "mdi:pause-circle-outline"
+      }
     },
     "button": {
-      "apply": { "default": "mdi:check-bold" },
-      "resume": { "default": "mdi:play-circle-outline" }
+      "apply": {
+        "default": "mdi:check-bold"
+      },
+      "resume": {
+        "default": "mdi:play-circle-outline"
+      }
     }
   },
   "services": {
-    "apply": { "service": "mdi:check-bold" },
-    "set_manual": { "service": "mdi:tune-vertical" },
-    "pause": { "service": "mdi:pause" },
-    "resume": { "service": "mdi:play" }
+    "apply": {
+      "service": "mdi:check-bold"
+    },
+    "set_manual": {
+      "service": "mdi:tune-vertical"
+    },
+    "pause": {
+      "service": "mdi:pause"
+    },
+    "resume": {
+      "service": "mdi:play"
+    }
   }
 }

@@ -9,7 +9,7 @@ from homeassistant.components.number import (
     NumberEntityDescription,
     NumberMode,
 )
-from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfTime
+from homeassistant.const import DEGREE, PERCENTAGE, EntityCategory, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -20,6 +20,10 @@ from .const import (
     S_FALL_MINUTES,
     S_KELVIN_MAX,
     S_KELVIN_MIN,
+    S_LATITUDE,
+    S_LONGITUDE,
+    S_SLEEP_BRIGHTNESS,
+    S_SLEEP_KELVIN,
     S_MANUAL_BRIGHTNESS,
     S_MANUAL_KELVIN,
     S_RISE_MINUTES,
@@ -37,6 +41,7 @@ class RytmNumberDescription(NumberEntityDescription):
     """Opis ustawienia."""
 
     setting: str
+    integer: bool = True
 
 
 def _desc(
@@ -48,9 +53,11 @@ def _desc(
     unit: str,
     mode: NumberMode = NumberMode.SLIDER,
     config: bool = True,
+    integer: bool = True,
 ) -> RytmNumberDescription:
     return RytmNumberDescription(
         key=key,
+        integer=integer,
         translation_key=key,
         setting=setting,
         native_min_value=lo,
@@ -73,7 +80,13 @@ DESCRIPTIONS: tuple[RytmNumberDescription, ...] = (
     _desc("sunset_offset", S_SUNSET_OFFSET, -180, 180, 5, UnitOfTime.MINUTES, NumberMode.BOX),
     _desc("rise_duration", S_RISE_MINUTES, 0, 240, 5, UnitOfTime.MINUTES, NumberMode.BOX),
     _desc("fall_duration", S_FALL_MINUTES, 0, 240, 5, UnitOfTime.MINUTES, NumberMode.BOX),
+    _desc("sleep_brightness", S_SLEEP_BRIGHTNESS, 1, 100, 1, PERCENTAGE),
+    _desc("sleep_color_temp", S_SLEEP_KELVIN, 2000, 6500, 50, KELVIN),
+    _desc("latitude", S_LATITUDE, -90, 90, 0.0001, DEGREE, NumberMode.BOX, integer=False),
+    _desc("longitude", S_LONGITUDE, -180, 180, 0.0001, DEGREE, NumberMode.BOX, integer=False),
 )
+
+_HOME_DEFAULT = {S_LATITUDE: "latitude", S_LONGITUDE: "longitude"}
 
 
 async def async_setup_entry(
@@ -103,10 +116,17 @@ class RytmNumber(RytmEntity, NumberEntity):
 
     @property
     def native_value(self) -> float:
-        """Wartość."""
-        return float(self.controller.settings[self.entity_description.setting])
+        """Wartość (dla współrzędnych bez ustawienia: współrzędne domu)."""
+        setting = self.entity_description.setting
+        value = self.controller.settings.get(setting)
+        if value is None and setting in _HOME_DEFAULT:
+            value = getattr(self.hass.config, _HOME_DEFAULT[setting])
+        return float(value)
 
     async def async_set_native_value(self, value: float) -> None:
         """Zmień wartość."""
-        value = int(round(value))
+        if self.entity_description.integer:
+            value = int(round(value))
+        else:
+            value = round(float(value), 5)
         self.controller.async_set_setting(self.entity_description.setting, value)

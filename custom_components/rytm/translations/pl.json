@@ -68,6 +68,9 @@
     "switch": {
       "enabled": {
         "name": "Rytm"
+      },
+      "sleep": {
+        "name": "Sen"
       }
     },
     "select": {
@@ -76,7 +79,34 @@
         "state": {
           "off": "Wyłączony",
           "manual": "Ręczny",
-          "sun_home": "Słońce (dom)"
+          "sun_home": "Słońce (dom)",
+          "sun_zone": "Słońce (inna strefa)"
+        }
+      },
+      "zone": {
+        "name": "Strefa",
+        "state": {
+          "coordinates": "Współrzędne"
+        },
+        "state_attributes": {
+          "zone_entity": {
+            "name": "Encja strefy"
+          }
+        }
+      },
+      "curve_shape": {
+        "name": "Kształt krzywej",
+        "state": {
+          "linear": "Liniowy",
+          "smooth": "Łagodny"
+        }
+      },
+      "control": {
+        "name": "Co sterować",
+        "state": {
+          "both": "Jasność i barwa",
+          "brightness": "Tylko jasność",
+          "color_temp": "Tylko barwa"
         }
       }
     },
@@ -110,6 +140,18 @@
       },
       "fall_duration": {
         "name": "Czas opadania"
+      },
+      "sleep_brightness": {
+        "name": "Jasność snu"
+      },
+      "sleep_color_temp": {
+        "name": "Barwa snu"
+      },
+      "latitude": {
+        "name": "Szerokość geograficzna"
+      },
+      "longitude": {
+        "name": "Długość geograficzna"
       }
     },
     "time": {

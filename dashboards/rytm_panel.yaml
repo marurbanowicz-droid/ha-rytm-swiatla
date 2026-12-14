@@ -37,8 +37,11 @@ views:
             entity: switch.salon_rytm
             grid_options: { columns: 6 }
           - type: tile
-            entity: select.salon_tryb
+            entity: switch.salon_sen
             grid_options: { columns: 6 }
+          - type: tile
+            entity: select.salon_tryb
+            grid_options: { columns: 12 }
             features:
               - type: select-options
             features_position: bottom
@@ -103,12 +106,43 @@ views:
             entity: sensor.salon_faza_dnia
             height: 340
 
-      # --- Ustawienia krzywej (tylko tryb Słońce) ---
+      # --- Strefa (tylko tryb Słońce (inna strefa)) ---
       - type: grid
         visibility:
           - condition: state
             entity: select.salon_tryb
-            state: sun_home
+            state: sun_zone
+        cards:
+          - type: heading
+            heading: Salon – strefa
+            heading_style: subtitle
+            icon: mdi:earth
+          - type: tile
+            entity: select.salon_strefa
+            grid_options: { columns: 12 }
+            features:
+              - type: select-options
+            features_position: bottom
+          - type: entities
+            visibility:
+              - condition: state
+                entity: select.salon_strefa
+                state: coordinates
+            entities:
+              - number.salon_szerokosc_geograficzna
+              - number.salon_dlugosc_geograficzna
+
+      # --- Ustawienia krzywej (tryby Słońce) ---
+      - type: grid
+        visibility:
+          - condition: or
+            conditions:
+              - condition: state
+                entity: select.salon_tryb
+                state: sun_home
+              - condition: state
+                entity: select.salon_tryb
+                state: sun_zone
         cards:
           - type: heading
             heading: Salon – krzywa słońca
@@ -142,3 +176,24 @@ views:
               - time.salon_najwczesniejszy_zachod
               - number.salon_czas_narastania
               - number.salon_czas_opadania
+          - type: entities
+            title: Działanie
+            entities:
+              - select.salon_ksztalt_krzywej
+              - select.salon_co_sterowac
+
+      # --- Sen ---
+      - type: grid
+        visibility:
+          - condition: state
+            entity: switch.salon_sen
+            state: "on"
+        cards:
+          - type: heading
+            heading: Salon – sen
+            heading_style: subtitle
+            icon: mdi:sleep
+          - type: entities
+            entities:
+              - number.salon_jasnosc_snu
+              - number.salon_barwa_snu

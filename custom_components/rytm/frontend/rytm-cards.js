@@ -6,7 +6,7 @@
  *   entity: sensor.salon_faza_dnia
  */
 
-const RYTM_VERSION = "0.2.0";
+const RYTM_VERSION = "0.3.0";
 
 const I18N = {
   pl: {

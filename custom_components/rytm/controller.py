@@ -46,6 +46,8 @@ from homeassistant.helpers.event import (
     async_track_time_interval,
 )
 from homeassistant.helpers.sun import get_astral_event_date
+from astral import Observer
+from astral.sun import sunrise as astral_sunrise, sunset as astral_sunset
 from homeassistant.util import dt as dt_util
 
 from . import curve
@@ -60,8 +62,23 @@ from .const import (
     DEFAULT_TRANSITION,
     MODE_MANUAL,
     MODE_OFF,
+    BRIGHTNESS_PARAMS,
+    COLOR_PARAMS,
+    CONTROL_BOTH,
+    CONTROL_BRIGHTNESS,
+    CONTROL_COLOR,
     MODE_SUN_HOME,
-    OVERRIDE_PARAMS,
+    MODE_SUN_ZONE,
+    S_CONTROL,
+    S_LATITUDE,
+    S_LONGITUDE,
+    S_SHAPE,
+    S_SLEEP,
+    S_SLEEP_BRIGHTNESS,
+    S_SLEEP_KELVIN,
+    S_ZONE,
+    SUN_MODES,
+    ZONE_COORDINATES,
     OWN_CONTEXTS_MAX,
     S_BRIGHTNESS_MAX,
     S_BRIGHTNESS_MIN,
@@ -82,7 +99,7 @@ from .const import (
     TOLERANCE_MIRED,
     TRANSITION_GRACE,
 )
-from .override import Expectation, deviates, is_override_call
+from .override import Expectation, deviates
 from .storage import RytmStore
 
 _LOGGER = logging.getLogger(__name__)
@@ -223,6 +240,11 @@ class GroupController:
             self._schedule_apply()
 
     @callback
+    def async_set_sleep(self, enabled: bool) -> None:
+        """Przełącznik Sen."""
+        self.async_set_setting(S_SLEEP, bool(enabled))
+
+    @callback
     def async_set_enabled(self, enabled: bool) -> None:
         """Przełącznik główny: Wyłączony ↔ ostatni aktywny tryb."""
         if enabled:
@@ -235,20 +257,90 @@ class GroupController:
     def async_set_setting(self, key: str, value: Any) -> None:
         """Zmień ustawienie i od razu zastosuj do świecących świateł."""
         self.settings[key] = value
-        if key in _CURVE_KEYS:
-            self._window_cache = None
+        self._window_cache = None
         self._store.async_save()
         self._notify()
-        relevant = self.mode == MODE_MANUAL and key in (
-            S_MANUAL_BRIGHTNESS,
-            S_MANUAL_KELVIN,
-        )
-        relevant |= self.mode == MODE_SUN_HOME and key not in (
-            S_MANUAL_BRIGHTNESS,
-            S_MANUAL_KELVIN,
-        )
-        if relevant:
+        if self.active:
+            # async_apply wysyła komendy tylko tam, gdzie wartości się zmieniły
             self._schedule_apply()
+
+    @property
+    def sleep(self) -> bool:
+        """Czy włączony jest tryb Sen."""
+        return bool(self.settings.get(S_SLEEP))
+
+    @property
+    def control(self) -> str:
+        """Czym Rytm steruje: both / brightness / color_temp."""
+        return self.settings.get(S_CONTROL, CONTROL_BOTH)
+
+    @property
+    def controls_brightness(self) -> bool:
+        """Czy Rytm steruje jasnością."""
+        return self.control in (CONTROL_BOTH, CONTROL_BRIGHTNESS)
+
+    @property
+    def controls_color(self) -> bool:
+        """Czy Rytm steruje barwą."""
+        return self.control in (CONTROL_BOTH, CONTROL_COLOR)
+
+    # ------------------------------------------------------------- lokalizacja
+    def location(self) -> tuple[float, float, str | None]:
+        """Współrzędne, dla których liczony jest wschód/zachód.
+
+        Zwraca (szerokość, długość, encja strefy lub None).
+        """
+        home = (self.hass.config.latitude, self.hass.config.longitude)
+        if self.mode != MODE_SUN_ZONE:
+            return (*home, None)
+        zone = self.settings.get(S_ZONE, ZONE_COORDINATES)
+        if zone == ZONE_COORDINATES:
+            lat = self.settings.get(S_LATITUDE)
+            lon = self.settings.get(S_LONGITUDE)
+            return (
+                home[0] if lat is None else float(lat),
+                home[1] if lon is None else float(lon),
+                None,
+            )
+        state = self.hass.states.get(zone)
+        if state is not None:
+            lat = state.attributes.get("latitude")
+            lon = state.attributes.get("longitude")
+            if lat is not None and lon is not None:
+                return (float(lat), float(lon), zone)
+        _LOGGER.debug("%s: strefa %s niedostępna – używam domu", self.name, zone)
+        return (*home, zone)
+
+    def _sun_events(
+        self, day: date, lat: float, lon: float
+    ) -> tuple[datetime | None, datetime | None]:
+        """FAKTYCZNY moment wschodu/zachodu w danym miejscu.
+
+        Wynik jest chwilą w czasie (UTC), więc zachód o 21:00 czasu polskiego
+        w innej strefie oznacza zachód o 21:00 tutaj.
+        """
+        if self.mode != MODE_SUN_ZONE:
+            return (
+                get_astral_event_date(self.hass, SUN_EVENT_SUNRISE, day),
+                get_astral_event_date(self.hass, SUN_EVENT_SUNSET, day),
+            )
+        tz = dt_util.get_default_time_zone()
+        observer = Observer(latitude=lat, longitude=lon)
+        try:
+            rise = astral_sunrise(observer, date=day, tzinfo=tz)
+        except ValueError:
+            rise = None
+        try:
+            fall = astral_sunset(observer, date=day, tzinfo=tz)
+        except ValueError:
+            fall = None
+        if rise is not None and fall is not None and fall <= rise:
+            # strefa daleko na wschód/zachód: zachód „tego” dnia wypada po północy
+            try:
+                fall = astral_sunset(observer, date=day + timedelta(days=1), tzinfo=tz)
+            except ValueError:
+                fall = None
+        return rise, fall
 
     # --------------------------------------------------------------- krzywa
     def window(self, now: datetime | None = None) -> curve.SunWindow:
@@ -256,14 +348,16 @@ class GroupController:
         now = now or dt_util.now()
         day: date = dt_util.as_local(now).date()
         s = self.settings
-        key = (day, *(s[k] for k in _CURVE_KEYS))
+        lat, lon, _zone = self.location()
+        key = (day, self.mode == MODE_SUN_ZONE, lat, lon, *(s[k] for k in _CURVE_KEYS))
         if self._window_cache and self._window_cache[0] == key:
             return self._window_cache[1]
+        sunrise, sunset = self._sun_events(day, lat, lon)
         window = curve.effective_window(
             day=day,
             tz=dt_util.get_default_time_zone(),
-            sunrise=get_astral_event_date(self.hass, SUN_EVENT_SUNRISE, day),
-            sunset=get_astral_event_date(self.hass, SUN_EVENT_SUNSET, day),
+            sunrise=sunrise,
+            sunset=sunset,
             sunrise_offset_min=float(s[S_SUNRISE_OFFSET]),
             sunset_offset_min=float(s[S_SUNSET_OFFSET]),
             latest_sunrise=_parse_time(s[S_LATEST_SUNRISE]),
@@ -277,7 +371,7 @@ class GroupController:
     def sun_position(self, now: datetime | None = None) -> float:
         """Pozycja 0..1 na krzywej słońca."""
         now = now or dt_util.now()
-        return curve.position(now, self.window(now))
+        return curve.position(now, self.window(now), self.settings[S_SHAPE])
 
     def phase(self, now: datetime | None = None) -> str:
         """Faza dnia."""
@@ -297,12 +391,19 @@ class GroupController:
 
     def target(self, now: datetime | None = None) -> tuple[float, int] | None:
         """Wartości, które Rytm chce teraz ustawić (None = tryb wyłączony)."""
+        if not self.active:
+            return None
+        if self.sleep:
+            return (
+                float(self.settings[S_SLEEP_BRIGHTNESS]),
+                int(self.settings[S_SLEEP_KELVIN]),
+            )
         if self.mode == MODE_MANUAL:
             return (
                 float(self.settings[S_MANUAL_BRIGHTNESS]),
                 int(self.settings[S_MANUAL_KELVIN]),
             )
-        if self.mode == MODE_SUN_HOME:
+        if self.mode in SUN_MODES:
             return self.sun_values(now)
         return None
 
@@ -318,15 +419,18 @@ class GroupController:
             float(s[S_BRIGHTNESS_MAX]),
             float(s[S_KELVIN_MIN]),
             float(s[S_KELVIN_MAX]),
+            shape=s[S_SHAPE],
         )
 
     def target_source(self) -> str:
-        """Skąd pochodzi cel: sun / manual / off."""
+        """Skąd pochodzi cel: sleep / manual / sun / off."""
+        if not self.active:
+            return "off"
+        if self.sleep:
+            return "sleep"
         if self.mode == MODE_MANUAL:
             return "manual"
-        if self.mode == MODE_SUN_HOME:
-            return "sun"
-        return "off"
+        return "sun"
 
     def card_data(self) -> dict[str, Any]:
         """Atrybuty dla kart Lovelace (wykres 3D, karta z paskami)."""
@@ -350,6 +454,11 @@ class GroupController:
             "rise_end": w.rise_end.isoformat(),
             "fall_start": w.fall_start.isoformat(),
             "fall_end": w.fall_end.isoformat(),
+            "sleep": self.sleep,
+            "shape": s[S_SHAPE],
+            "control": self.control,
+            "location": list(self.location()[:2]),
+            "zone": self.location()[2],
             "lights": list(self.lights),
             "paused": sorted(self.paused),
             "curve": self.day_curve(),
@@ -459,11 +568,11 @@ class GroupController:
         modes = attrs.get(ATTR_SUPPORTED_COLOR_MODES) or []
 
         target_b: int | None = None
-        if brightness_supported(modes):
+        if self.controls_brightness and brightness_supported(modes):
             target_b = max(1, min(255, round(brightness_pct * 255 / 100)))
 
         target_k: int | None = None
-        if color_temp_supported(modes):
+        if self.controls_color and color_temp_supported(modes):
             k_low = attrs.get(ATTR_MIN_COLOR_TEMP_KELVIN) or 2000
             k_high = attrs.get(ATTR_MAX_COLOR_TEMP_KELVIN) or 6500
             target_k = int(min(max(kelvin, k_low), k_high))
@@ -542,7 +651,11 @@ class GroupController:
         if not self.active or self._is_own(event.context):
             return
         service_data = event.data.get("service_data") or {}
-        if not is_override_call(service_data, OVERRIDE_PARAMS):
+        keys = set(service_data)
+        touches = (self.controls_brightness and keys & BRIGHTNESS_PARAMS) or (
+            self.controls_color and keys & COLOR_PARAMS
+        )
+        if not touches:
             return
         selector = target_helpers.TargetSelectorData(service_data)
         if service_data.get(ATTR_ENTITY_ID) == "all":

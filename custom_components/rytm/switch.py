@@ -20,7 +20,8 @@ async def async_setup_entry(
     """Dodaj encje."""
     for subentry_id, controller in entry.runtime_data.groups.items():
         async_add_entities(
-            [RytmMainSwitch(controller, "enabled")], config_subentry_id=subentry_id
+            [RytmMainSwitch(controller, "enabled"), RytmSleepSwitch(controller, "sleep")],
+            config_subentry_id=subentry_id,
         )
 
 
@@ -39,3 +40,20 @@ class RytmMainSwitch(RytmEntity, SwitchEntity):
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Wyłącz."""
         self.controller.async_set_enabled(False)
+
+
+class RytmSleepSwitch(RytmEntity, SwitchEntity):
+    """Sen: stała, przygaszona i ciepła wartość w każdym aktywnym trybie."""
+
+    @property
+    def is_on(self) -> bool:
+        """Czy Sen jest włączony."""
+        return self.controller.sleep
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Włącz."""
+        self.controller.async_set_sleep(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Wyłącz."""
+        self.controller.async_set_sleep(False)

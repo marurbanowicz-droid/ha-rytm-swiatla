@@ -98,10 +98,12 @@ views:
                 entity: select.salon_tryb
                 state_not: "off"
 
-      # --- Wykres 3D doby (karta z integracji, tylko podgląd) ---
+      # --- Karty z integracji: grupa (paski + doba) i wykres 3D ---
       - type: grid
         column_span: 2
         cards:
+          - type: custom:rytm-card
+            entity: sensor.salon_faza_dnia
           - type: custom:rytm-3d-card
             entity: sensor.salon_faza_dnia
             height: 340

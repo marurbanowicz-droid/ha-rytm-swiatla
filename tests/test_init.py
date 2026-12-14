@@ -263,6 +263,7 @@ def test_frontend_file_defines_cards():
         pathlib.Path(__file__).parents[1] / "custom_components" / "rytm" / "frontend" / "rytm-cards.js"
     ).read_text(encoding="utf-8")
     assert 'customElements.define("rytm-3d-card"' in js
+    assert 'customElements.define("rytm-card"' in js
 
 
 async def test_frontend_registration(hass):

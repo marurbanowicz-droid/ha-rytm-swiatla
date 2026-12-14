@@ -74,6 +74,19 @@ przyciski Zastosuj i Wznów.
 
 Gotowy widok Sekcje: [`dashboards/rytm_panel.yaml`](dashboards/rytm_panel.yaml).
 
+### Karta grupy (paski i doba)
+
+```yaml
+type: custom:rytm-card
+entity: sensor.salon_faza_dnia
+show_chart: true      # opcjonalnie
+chart_height: 150     # opcjonalnie
+```
+
+- Paski jasności i barwy pokazują zakres min–max, cel Rytmu (duże kółko) i każde świecące światło (kropki, puste dla wstrzymanych). Pasek barwy ma gradient od ciepłej do zimnej.
+- Wykres doby to krzywa jasności wypełniona kolorem barwy, z pasmami narastania i opadania oraz linią „teraz”.
+- Plakietka trybu otwiera wybór trybu. „Wstrzymane: N · Wznów” zdejmuje wstrzymania jednym kliknięciem.
+
 ### Wykres 3D doby
 
 Karta jest dostarczana razem z integracją, więc nie trzeba jej instalować osobno ani dodawać zasobu.

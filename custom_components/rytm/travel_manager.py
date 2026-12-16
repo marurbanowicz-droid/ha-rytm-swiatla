@@ -231,10 +231,14 @@ class TravelManager:
         while d <= last:
             noon = datetime.combine(d, time(12), tzinfo=tz)
             shift = fev.shift_at(noon)
+            morning = datetime.combine(d, time(7), tzinfo=tz)
             row: dict[str, Any] = {
                 "date": d.isoformat(),
                 "stage": fev.stage_at(noon),
                 "shift": round(shift, 3),
+                # przesunięcie rytmu tego dnia (rano) – do wykresu planu
+                "day_shift": round(fev.shift_at(morning), 3),
+                "day_stage": fev.stage_at(morning),
             }
             if ref is not None:
                 w = ref.window_on(d, travel_eval=fev)

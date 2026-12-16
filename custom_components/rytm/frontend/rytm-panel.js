@@ -3,7 +3,7 @@
  * Serwowany i rejestrowany przez integrację (/rytm).
  */
 
-const PANEL_VERSION = "0.8.0";
+const PANEL_VERSION = "0.8.1";
 const BASE = "/rytm_static";
 
 /* ------------------------------------------------------------------ teksty */
@@ -169,6 +169,11 @@ const TXT = {
     ret_m: "powrót",
     today: "dziś",
     diff_txt: "względem domu",
+    preview_badge: "podgląd – zatwierdź „Ustaw jako cel”",
+    no_chart: "Wykres planu pojawi się po wybraniu celu podróży: przeciągnij globus, wpisz współrzędne albo wybierz strefę, a potem kliknij „Ustaw jako cel”.",
+    pl_short: "czas polski",
+    home_short: "w domu",
+    local_short: "lokalnie",
   },
   en: {
     title: "Light rhythm",
@@ -331,6 +336,11 @@ const TXT = {
     ret_m: "return",
     today: "today",
     diff_txt: "vs home",
+    preview_badge: "preview – confirm with “Set as destination”",
+    no_chart: "The plan chart appears once you pick a destination: drag the globe, type coordinates or pick a zone, then click “Set as destination”.",
+    pl_short: "Polish time",
+    home_short: "home",
+    local_short: "local",
   },
 };
 
@@ -465,7 +475,11 @@ function bindDrag(canvas, { hit, move, end, busy }) {
     if (!h) return;
     active = h;
     busy(true);
-    canvas.setPointerCapture(e.pointerId);
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch (_e) {
+      /* syntetyczne zdarzenie */
+    }
     e.preventDefault();
   });
   canvas.addEventListener("pointermove", (e) => {
@@ -931,8 +945,9 @@ let WORLD = null;
 const loadWorld = () => (WORLD ||= fetch(`${BASE}/world-110m.json`).then((r) => r.json()).catch(() => []));
 
 class Globe {
-  constructor(canvas, { view, home, zones, onMove, busy }) {
+  constructor(canvas, { view, home, zones, onMove, onEnd, busy }) {
     this.c = canvas;
+    this.onEnd = onEnd;
     this.v = view; // {lat, lon, scale}
     this.home = home;
     this.zones = zones;
@@ -953,7 +968,11 @@ class Globe {
     let last = null;
     let pinch = null;
     c.addEventListener("pointerdown", (e) => {
-      c.setPointerCapture(e.pointerId);
+      try {
+        c.setPointerCapture(e.pointerId);
+      } catch (_e) {
+        /* syntetyczne zdarzenie */
+      }
       pts.set(e.pointerId, [e.clientX, e.clientY]);
       last = [e.clientX, e.clientY];
       this.busy(true);
@@ -986,6 +1005,7 @@ class Globe {
       if (pts.size === 0) {
         this.busy(false);
         c.style.cursor = "grab";
+        this.onEnd?.(this.v.lat, this.v.lon);
       }
     };
     c.addEventListener("pointerup", up);
@@ -1241,90 +1261,123 @@ function fmtShift(h, t) {
 }
 
 class TravelTimeline {
-  constructor(canvas, { data, tz, t, onCommit, busy }) {
+  /* Oś planu jak w pierwszej propozycji: jeden punkt na dzień, długi pobyt zwinięty w „…”. */
+  constructor(canvas, { data, tz, t, onCommit, busy, preview }) {
     this.c = canvas;
     this.d = data;
     this.tz = tz;
     this.t = t;
+    this.preview = preview;
     this.onCommit = onCommit;
     const sch = data.schedule;
+    this.depTime = hmInTz(sch.departure, tz);
     this.m = {
-      start: new Date(sch.start).getTime(),
-      dep: new Date(sch.departure).getTime(),
-      ret: sch.return ? new Date(sch.return).getTime() : null,
+      start: dateInTz(new Date(sch.start).getTime(), tz),
+      dep: dateInTz(new Date(sch.departure).getTime(), tz),
+      ret: sch.return ? dateInTz(new Date(sch.return).getTime() + 1000, tz) : null,
     };
-    this.t0 = new Date(data.chart[0][0]).getTime();
-    this.t1 = new Date(data.chart[data.chart.length - 1][0]).getTime();
-    bindDrag(canvas, {
-      hit: (x, y) => {
-        let best = null;
-        let bd = 16;
-        for (const k of ["start", "dep", "ret"]) {
-          if (this.m[k] == null) continue;
-          const dx = Math.abs(this.X(this.m[k]) - x);
-          if (dx < bd && y > 30) {
-            bd = dx;
-            best = k;
+    this._columns();
+    if (!preview) {
+      bindDrag(canvas, {
+        hit: (x, y) => {
+          if (y < 30) return null;
+          let best = null;
+          let bd = 16;
+          for (const k of ["start", "dep", "ret"]) {
+            const i = this.col(this.m[k]);
+            if (i == null) continue;
+            const dx = Math.abs(this.X(i) - x);
+            if (dx < bd) {
+              bd = dx;
+              best = k;
+            }
           }
-        }
-        return best;
-      },
-      move: (k, x) => {
-        const day = 86400000;
-        const ms = this.T(x);
-        if (k === "dep") {
-          const base = this.d0 ?? (this.d0 = this.m.dep);
-          let v = base + Math.round((ms - base) / day) * day;
-          v = Math.max(v, this.m.start);
-          if (this.m.ret != null) v = Math.min(v, this.m.ret);
-          this.m.dep = v;
-        } else if (k === "start") {
-          const base = this.s0 ?? (this.s0 = this.m.start);
-          this.m.start = Math.min(base + Math.round((ms - base) / day) * day, this.m.dep);
-        } else {
-          const base = this.r0 ?? (this.r0 = this.m.ret);
-          this.m.ret = Math.max(base + Math.round((ms - base) / day) * day, this.m.dep);
-        }
-        this.active = k;
-        this.draw();
-      },
-      end: (k) => {
-        this.active = null;
-        this.d0 = this.s0 = this.r0 = null;
-        const ch = {};
-        if (k === "start") ch.start = dateInTz(this.m.start, this.tz);
-        if (k === "ret") ch.return_date = dateInTz(this.m.ret, this.tz);
-        if (k === "dep") {
-          const p = partsInTz(this.m.dep, this.tz);
-          ch.departure = `${p.y}-${p.mo}-${p.d}T${p.h}:${p.mi}`;
-        }
-        this.draw();
-        this.onCommit(ch);
-      },
-      busy,
-    });
+          return best;
+        },
+        move: (k, x) => {
+          const date = this.dateAt(x);
+          if (!date) return;
+          if (k === "start" && date <= this.m.dep) this.m.start = date;
+          if (k === "dep" && date >= this.m.start && (!this.m.ret || date <= this.m.ret)) this.m.dep = date;
+          if (k === "ret" && date >= this.m.dep) this.m.ret = date;
+          this.active = k;
+          this.draw();
+        },
+        end: (k) => {
+          this.active = null;
+          const ch = {};
+          if (k === "start") ch.start = this.m.start;
+          if (k === "dep") ch.departure = `${this.m.dep}T${this.depTime}`;
+          if (k === "ret") ch.return_date = this.m.ret;
+          this.draw();
+          this.onCommit(ch);
+        },
+        busy,
+      });
+    }
     this.draw();
   }
 
-  X(ms) {
-    return this.pad.l + ((this.w - this.pad.l - this.pad.r) * (ms - this.t0)) / (this.t1 - this.t0);
+  _columns() {
+    const days = this.d.days || [];
+    const cols = [];
+    let i = 0;
+    while (i < days.length) {
+      const d = days[i];
+      if (d.day_stage === "stay") {
+        let j = i;
+        while (j + 1 < days.length && days[j + 1].day_stage === "stay") j++;
+        if (j - i >= 3) {
+          cols.push({ ...days[i] });
+          cols.push({ gap: true });
+          cols.push({ ...days[j] });
+          i = j + 1;
+          continue;
+        }
+      }
+      cols.push({ ...d });
+      i++;
+    }
+    this.cols = cols;
   }
 
-  T(x) {
-    return this.t0 + ((x - this.pad.l) / (this.w - this.pad.l - this.pad.r)) * (this.t1 - this.t0);
+  col(date) {
+    if (!date) return null;
+    const i = this.cols.findIndex((c) => c.date === date);
+    return i >= 0 ? i : null;
+  }
+
+  dateAt(x) {
+    let best = null;
+    let bd = Infinity;
+    this.cols.forEach((c, i) => {
+      if (c.gap) return;
+      const dx = Math.abs(this.X(i) - x);
+      if (dx < bd) {
+        bd = dx;
+        best = c.date;
+      }
+    });
+    return best;
+  }
+
+  X(i) {
+    const n = Math.max(this.cols.length - 1, 1);
+    return this.pad.l + ((this.w - this.pad.l - this.pad.r) * i) / n;
   }
 
   draw() {
-    const { ctx, w, h } = setupCanvas(this.c, 220);
+    const { ctx, w, h } = setupCanvas(this.c, 230);
     this.w = w;
-    this.pad = { l: 46, r: 14, t: 34, b: 34 };
+    this.pad = { l: 46, r: 18, t: 34, b: 30 };
     const col = themeColors(this.c);
     const t = this.t;
-    const sch = this.d.schedule;
-    const full = sch.full_shift;
+    const full = this.d.schedule.full_shift;
     const lo = Math.min(0, full);
     const hi = Math.max(0, full);
-    const Y = (v) => this.pad.t + 18 + ((h - this.pad.t - 18 - this.pad.b) * (hi - v)) / (hi - lo || 1);
+    const top = 52;
+    const bottom = h - this.pad.b - 14;
+    const Y = (v) => top + ((bottom - top) * (hi - v)) / (hi - lo || 1);
     ctx.clearRect(0, 0, w, h);
     const text = (x, y, str, align = "center", color = col.sub, bold = false) => {
       ctx.font = `${bold ? "500 " : ""}11px Roboto, Noto, sans-serif`;
@@ -1333,90 +1386,106 @@ class TravelTimeline {
       ctx.textBaseline = "middle";
       ctx.fillText(str, x, y);
     };
+    const C = { prep: "#EF9F27", stay: "#B3B3B3", ret: "#7F77DD", line: "#D85A30" };
+    const iS = this.col(this.m.start);
+    const iD = this.col(this.m.dep);
+    const iR = this.col(this.m.ret);
+    const last = this.cols.length - 1;
     // pasma etapów
     const band = (a, b, c, label) => {
       if (a == null || b == null || b <= a) return;
-      const x1 = Math.max(this.X(a), this.pad.l);
-      const x2 = Math.min(this.X(b), w - this.pad.r);
-      if (x2 <= x1) return;
       ctx.fillStyle = c;
+      ctx.globalAlpha = 0.8;
       ctx.beginPath();
-      ctx.roundRect(x1, 22, x2 - x1, 9, 3);
+      ctx.roundRect(this.X(a), 22, this.X(b) - this.X(a), 10, 3);
       ctx.fill();
-      if (x2 - x1 > 60) text((x1 + x2) / 2, 11, label);
+      ctx.globalAlpha = 1;
+      text((this.X(a) + this.X(b)) / 2, 12, label);
     };
-    const retEnd = sch.readapt_end ? new Date(sch.readapt_end).getTime() : null;
-    const ret = this.m.ret;
-    band(this.m.start, this.m.dep, "rgba(239,159,39,.85)", t.st_preparing);
-    band(this.m.dep, ret ?? this.t1, "rgba(150,150,150,.5)", t.st_stay);
-    if (ret != null && retEnd) band(ret, ret + (retEnd - new Date(sch.return).getTime()), "rgba(127,119,221,.85)", t.st_readapting);
+    const readaptEndIdx = (() => {
+      if (iR == null) return null;
+      let k = iR;
+      while (k + 1 <= last && this.cols[k + 1].day_stage === "readapting") k++;
+      return Math.min(k + 1, last);
+    })();
+    band(iS, iD, C.prep, t.st_preparing);
+    band(iD, iR ?? last, C.stay, t.st_stay);
+    band(iR, readaptEndIdx, C.ret, t.st_readapting);
     // siatka godzin
-    const stepH = Math.abs(full) > 6 ? 2 : 1;
+    const step = Math.abs(full) > 6 ? 2 : 1;
+    ctx.lineWidth = 0.7;
     ctx.strokeStyle = col.grid;
-    ctx.lineWidth = 1;
-    for (let v = Math.ceil(lo / stepH) * stepH; v <= hi + 1e-9; v += stepH) {
+    for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) {
       ctx.beginPath();
       ctx.moveTo(this.pad.l, Y(v));
       ctx.lineTo(w - this.pad.r, Y(v));
       ctx.stroke();
       text(this.pad.l - 6, Y(v), v === 0 ? "0" : `${v > 0 ? "+" : "−"}${Math.abs(v)} h`, "right");
     }
-    // dni
-    const day = 86400000;
-    const nDays = Math.round((this.t1 - this.t0) / day);
-    const every = Math.max(1, Math.ceil(nDays / Math.max(1, (w - 60) / 46)));
-    for (let i = 0; i <= nDays; i += every) {
-      const ms = this.t0 + i * day + day / 2;
-      if (ms > this.t1) break;
-      text(this.X(ms), h - 12, ddmm(ms, this.tz));
-    }
-    // krzywa
-    const pts = this.d.chart.map(([iso, v]) => [this.X(new Date(iso).getTime()), Y(v)]);
-    ctx.strokeStyle = "#D85A30";
+    // linia i punkty
+    const pts = this.cols.map((c, i) => (c.gap ? null : [this.X(i), Y(c.day_shift), c]));
+    ctx.strokeStyle = C.line;
     ctx.lineWidth = 2.5;
     ctx.lineJoin = "round";
-    ctx.beginPath();
-    pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
-    ctx.stroke();
-    // teraz
-    const now = Date.now();
-    if (now >= this.t0 && now <= this.t1) {
-      ctx.strokeStyle = col.text;
-      ctx.setLineDash([2, 3]);
-      ctx.lineWidth = 1;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1] || pts[i - 2];
+      const b = pts[i];
+      if (!a || !b) continue;
+      ctx.setLineDash(pts[i - 1] ? [] : [4, 4]);
       ctx.beginPath();
-      ctx.moveTo(this.X(now), this.pad.t + 10);
-      ctx.lineTo(this.X(now), h - this.pad.b + 4);
+      ctx.moveTo(a[0], a[1]);
+      ctx.lineTo(b[0], b[1]);
       ctx.stroke();
-      ctx.setLineDash([]);
-      text(this.X(now), h - this.pad.b + 12, t.today, "center", col.text, true);
     }
+    ctx.setLineDash([]);
+    const today = dateInTz(Date.now(), this.tz);
+    this.cols.forEach((c, i) => {
+      if (c.gap) {
+        text(this.X(i), (Y(hi) + Y(lo)) / 2, "…", "center", col.sub, true);
+        text(this.X(i), h - 12, "…");
+        return;
+      }
+      const p = pts[i];
+      ctx.beginPath();
+      ctx.arc(p[0], p[1], c.date === today ? 5.5 : 4, 0, 2 * Math.PI);
+      ctx.fillStyle = C.line;
+      ctx.fill();
+      if (c.date === today) {
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = col.text;
+        ctx.stroke();
+      }
+      const [yy, mm, dd] = c.date.split("-");
+      text(this.X(i), h - 12, `${dd}.${mm}`, "center", c.date === today ? col.text : col.sub, c.date === today);
+    });
     // znaczniki
-    const mark = (k, label, c) => {
-      const ms = this.m[k];
-      if (ms == null || ms < this.t0 - day || ms > this.t1 + day) return;
-      const x = this.X(ms);
-      ctx.strokeStyle = c;
-      ctx.lineWidth = this.active === k ? 2.5 : 1.5;
+    const mark = (k, label, color) => {
+      const i = this.col(this.m[k]);
+      if (i == null) return;
+      const x = this.X(i);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = this.active === k ? 2.5 : 1.2;
       ctx.setLineDash([4, 3]);
       ctx.beginPath();
       ctx.moveTo(x, 36);
-      ctx.lineTo(x, h - this.pad.b);
+      ctx.lineTo(x, bottom + 8);
       ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle = c;
+      ctx.fillStyle = color;
       ctx.beginPath();
-      ctx.moveTo(x, h - this.pad.b + 1);
-      ctx.lineTo(x - 7, h - this.pad.b - 11);
-      ctx.lineTo(x + 7, h - this.pad.b - 11);
+      ctx.moveTo(x, bottom + 8);
+      ctx.lineTo(x - 6, bottom - 3);
+      ctx.lineTo(x + 6, bottom - 3);
       ctx.closePath();
       ctx.fill();
-      const lbl = this.active === k ? `${label} ${ddmm(ms, this.tz)}${k === "dep" ? ` ${hmInTz(new Date(ms).toISOString(), this.tz)}` : ""}` : label;
-      text(x + 5, 44, lbl, "left", c, true);
+      const [, mm, dd] = this.m[k].split("-");
+      const lbl = this.active === k ? `${label} ${dd}.${mm}${k === "dep" ? ` ${this.depTime}` : ""}` : label;
+      text(x + 5, 44, lbl, "left", color, true);
     };
     mark("start", t.start_m, "#BA7517");
     mark("dep", t.dep_m, "#993C1D");
     mark("ret", t.ret_m, "#534AB7");
+    if (this.preview) text(w - this.pad.r, 44, t.preview_badge, "right", col.text, true);
   }
 }
 
@@ -2136,6 +2205,21 @@ class RytmPanel extends HTMLElement {
 
   /* ------------------------------------------------------ zmiana strefy */
   async _travelSet(plan, toast = true) {
+    if (!("target" in plan) && this._travelPreview) {
+      // zmiana innych pól przy niezatwierdzonym celu – licz dalej podgląd z tym celem
+      const tgt = this._travelPreview.plan.target;
+      try {
+        await this._hass.callWS({ type: "rytm/travel_set", plan });
+        this._travel = await this._hass.callWS({ type: "rytm/travel_get" });
+        this._travelPreview = await this._hass.callWS({ type: "rytm/travel_set", dry_run: true, plan: { target: tgt } });
+        if (toast) this._toast(this.t.saved);
+      } catch (err) {
+        this._toast(`${this.t.error}: ${err.message || err}`);
+      }
+      if (this._busy) this._pending = true;
+      else this._render();
+      return;
+    }
     try {
       this._travel = await this._hass.callWS({ type: "rytm/travel_set", plan });
       if (toast) this._toast(this.t.saved);
@@ -2148,7 +2232,8 @@ class RytmPanel extends HTMLElement {
 
   _travelHtml(mode) {
     const t = this.t;
-    const tv = this._travel;
+    const tv = this._travelPreview || this._travel;
+    const isPreview = !!this._travelPreview;
     const p = tv.plan;
     const sch = tv.schedule;
     const st = tv.status || {};
@@ -2182,10 +2267,16 @@ class RytmPanel extends HTMLElement {
       else groupsD.push({ key, from: d.date, to: d.date, d });
     }
     const dlabel = (iso) => ddmm(new Date(`${iso}T12:00:00Z`).getTime(), "UTC");
+    const homeLbl = this._data.time_zone === "Europe/Warsaw" ? t.pl_short : t.home_short;
+    const localLbl = p.target ? `${t.local_short} (${p.target.name})` : t.local_short;
+    const lt = p.target ? p.target.time_zone : null;
+    const lOff = p.target ? Math.round(p.target.longitude / 15) : 0;
+    const loc = (iso) => fmtInTz(iso, lt, lOff) || "–";
     const rows = groupsD
       .map(({ from, to, d }) => `<tr class="${from === today ? "e" : ""}"><td>${esc(dlabel(from))}${to !== from ? `–${esc(dlabel(to))}` : ""}${from === today ? ` · ${esc(t.today)}` : ""}</td>
         <td>${esc(t[`st_${d.stage}`] || d.stage)}</td><td>${esc(fmtShift(d.shift))}</td>
-        <td>${hmInTz(d.rise_start, tz)}–${hmInTz(d.rise_end, tz)}</td><td>${hmInTz(d.fall_start, tz)}–${hmInTz(d.fall_end, tz)}</td></tr>`)
+        <td>${hmInTz(d.rise_start, tz)}–${hmInTz(d.rise_end, tz)}</td><td class="loc-c">${loc(d.rise_start)}–${loc(d.rise_end)}</td>
+        <td>${hmInTz(d.fall_start, tz)}–${hmInTz(d.fall_end, tz)}</td><td class="loc-c">${loc(d.fall_start)}–${loc(d.fall_end)}</td></tr>`)
       .join("");
     return `<div class="card" id="tz-card">
       <div class="ct"><h2>${esc(t.tz_title)}</h2>
@@ -2193,7 +2284,7 @@ class RytmPanel extends HTMLElement {
         <span class="sw ${p.active ? "on" : ""}" data-tsw="active"><i></i>${esc(t.tz_active)}</span></span></div>
       ${mode === "sun_home" || mode === "sun_zone" ? "" : `<div class="hint" style="margin-bottom:8px">${esc(t.tz_only_sun)}</div>`}
       <div class="kvg">
-        ${kv(t.target, tgt ? esc(tgt.name) : esc(t.no_target), tgt ? `${esc(tgt.time_zone || "≈")}${diff != null ? ` · ${diff >= 0 ? "+" : "−"}${Math.abs(diff)} h ${esc(t.diff_txt)}` : ""}` : "")}
+        ${kv(t.target, tgt ? `${esc(tgt.name)}${isPreview ? ` <span class="hint">(${esc(t.preview_badge.split(" – ")[0])})</span>` : ""}` : esc(t.no_target), tgt ? `${esc(tgt.time_zone || "≈")}${diff != null ? ` · ${diff >= 0 ? "+" : "−"}${Math.abs(diff)} h ${esc(t.diff_txt)}` : ""}` : "")}
         ${kv(t.departure, esc(fmtDate(dep)), sch ? `${esc(t.prep_from)} ${esc(startTxt)}` : "")}
         ${kv(t.before_dep, esc(preTxt), preSub)}
         ${kv(t.ret, esc(retTxt), sch && sch.return ? `${esc(t.readapt)} ${p.readapt_days} ${esc(t.days_w)}` : "")}
@@ -2225,8 +2316,8 @@ class RytmPanel extends HTMLElement {
       <label class="f sl" style="margin-top:12px">${esc(t.pre_part)}: <b data-tout="pre">${Math.round(p.pre_fraction * 100)} %${sch ? ` · ${esc(fmtShift(sch.full_shift * p.pre_fraction))}` : ""}</b>
         <input type="range" data-trng="pre_fraction" min="0" max="100" step="5" value="${Math.round(p.pre_fraction * 100)}"></label>
 
-      ${sch ? `<div class="ct" style="margin-top:16px"><h2 style="font-size:14px">${esc(t.plan_chart)}</h2><span class="hint">${esc(t.plan_hint)}</span></div>
-        <div class="cw"><canvas id="tz-timeline"></canvas></div>` : ""}
+      <div class="ct" style="margin-top:16px"><h2 style="font-size:14px">${esc(t.plan_chart)}</h2><span class="hint">${sch && !isPreview ? esc(t.plan_hint) : ""}</span></div>
+      ${sch ? `<div class="cw"><canvas id="tz-timeline"></canvas></div>` : `<div class="hint" style="padding:18px 12px;border:1px dashed var(--divider-color);border-radius:8px;text-align:center">${esc(t.no_chart)}</div>`}
       <div class="row2">
         ${seg("profile", p.profile, [["linear", t.p_linear], ["smooth", t.p_smooth], ["accelerating", t.p_accelerating], ["direction", t.p_direction]])}
         ${seg("shift_mode", p.shift_mode, [["home_curve", t.m_home], ["target_sun", t.m_target]])}
@@ -2237,7 +2328,11 @@ class RytmPanel extends HTMLElement {
         <input type="range" data-trng="max_step" min="0.25" max="4" step="0.25" value="${p.max_step}"></label>
 
       ${rows ? `<div class="ct" style="margin-top:16px"><h2 style="font-size:14px">${esc(t.days_table)}</h2><span class="hint">${tv.reference_group ? `${esc(t.ref_group)} ${esc(tv.reference_group)}` : ""}</span></div>
-        <table class="tt"><tr><th>${esc(t.col_day)}</th><th>${esc(t.col_stage)}</th><th>${esc(t.col_shift)}</th><th>${esc(t.col_up)}</th><th>${esc(t.col_down)}</th></tr>${rows}</table>` : ""}
+        <div style="overflow-x:auto"><table class="tt" style="min-width:640px">
+          <tr><th rowspan="2">${esc(t.col_day)}</th><th rowspan="2">${esc(t.col_stage)}</th><th rowspan="2">${esc(t.col_shift)}</th>
+            <th colspan="2" style="text-align:center">${esc(t.col_up)}</th><th colspan="2" style="text-align:center">${esc(t.col_down)}</th></tr>
+          <tr><th>${esc(homeLbl)}</th><th class="loc-c">${esc(localLbl)}</th><th>${esc(homeLbl)}</th><th class="loc-c">${esc(localLbl)}</th></tr>
+          ${rows}</table></div>` : ""}
 
       <details data-det="tzl" ${this._openTzLimits ? "open" : ""}><summary>${esc(t.limits)}</summary>
         <div class="grid">
@@ -2325,7 +2420,9 @@ class RytmPanel extends HTMLElement {
 
     // oś planu
     const tl = $("#tz-timeline");
-    if (tl && tv.chart?.length) this._widgets.push(new TravelTimeline(tl, { data: tv, tz, t, onCommit: (ch) => this._travelSet(ch), busy }));
+    const tvx = this._travelPreview || tv;
+    if (tl && tvx.days?.length && tvx.schedule)
+      this._widgets.push(new TravelTimeline(tl, { data: tvx, tz, t, onCommit: (ch) => this._travelSet(ch), busy, preview: !!this._travelPreview }));
 
     // globus celu
     const gc = $("#tz-globe");
@@ -2343,14 +2440,35 @@ class RytmPanel extends HTMLElement {
     const show = (lat, lon) => {
       if (this._root.activeElement !== input) input.value = fmtCoords(lat, lon);
     };
+    const previewTarget = () => {
+      clearTimeout(this._tPrevT);
+      this._tPrevT = setTimeout(async () => {
+        const c = this._tPending;
+        if (!c) return;
+        try {
+          this._travelPreview = await this._hass.callWS({
+            type: "rytm/travel_set",
+            dry_run: true,
+            plan: { target: { latitude: c.lat, longitude: c.lon, name: nameIn.value.trim() || null, zone: c.zone || null } },
+          });
+        } catch (_e) {
+          return;
+        }
+        if (this._busy) this._pending = true;
+        else this._render();
+      }, 400);
+    };
     const globe = new Globe(gc, {
       view: this._tView,
       home: this._data.home,
       zones: this._data.zones,
       onMove: (lat, lon, settled) => {
         show(lat, lon);
-        if (!settled) this._tPending = { lat, lon };
+        if (!settled && !this._tPending?.zone) this._tPending = { lat, lon };
+        else if (!settled) this._tPending = { lat, lon };
+        if (settled) previewTarget();
       },
+      onEnd: () => previewTarget(),
       busy,
     });
     this._tGlobe = globe;
@@ -2366,6 +2484,7 @@ class RytmPanel extends HTMLElement {
       input.blur();
       this._tPending = { lat: c.lat, lon: c.lon };
       globe.animateTo(c.lat, c.lon);
+      previewTarget();
     };
     input.addEventListener("keydown", (e) => e.key === "Enter" && go());
     input.addEventListener("input", () => (err.textContent = ""));
@@ -2381,6 +2500,7 @@ class RytmPanel extends HTMLElement {
         this._tPending = { lat: z.latitude, lon: z.longitude, zone: z.entity_id };
         nameIn.value = z.name;
         globe.animateTo(z.latitude, z.longitude);
+        previewTarget();
       }),
     );
     $('[data-tact="set-target"]').addEventListener("click", () => {
@@ -2392,6 +2512,7 @@ class RytmPanel extends HTMLElement {
         zone: c.zone || null,
       };
       this._tPending = null;
+      this._travelPreview = null;
       this._openTzTarget = false;
       this._travelSet({ target });
     });

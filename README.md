@@ -139,6 +139,8 @@ Plan przesuwa rytm świateł dzień po dniu w stronę czasu w miejscu docelowym.
 - **Codzienne powiadomienie** o wybranej godzinie przez usługę `notify.*`, np.
   „Zmiana strefy (Enoshima): przygotowanie, dzień 3 z 4. Przesunięcie świateł: −1 h 41 min. Rozjaśnianie 05:41–06:41, ściemnianie 15:48–17:18.”
 - Przesunięcie narasta płynnie przez całą dobę, bez skoku o północy.
+- **Tabela dni** pokazuje godziny rozjaśniania i ściemniania w czasie polskim i w czasie lokalnym celu.
+- Wykres planu pojawia się jako podgląd, gdy tylko wybierzesz miejsce na globusie. Zapisuje się po „Ustaw jako cel”.
 
 Encje urządzenia „Zmiana strefy”: przełącznik planu, sensor przesunięcia dziś (minuty, np. do przesuwania budzika),
 sensor etapu planu, przyciski „Zwykły rytm dziś” i „Zakończ plan”.

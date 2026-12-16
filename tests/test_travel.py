@@ -140,6 +140,8 @@ async def test_travel_shifts_group(hass, hass_storage, freezer):
     assert travel.plan["target"] is None  # podgląd nie zapisuje
     assert any(d["stage"] == "preparing" for d in res["days"])
     assert res["chart"]
+    dep_day = next(d for d in res["days"] if d["date"] == "2026-12-22")
+    assert dep_day["day_stage"] == "preparing" and dep_day["day_shift"] < 0  # rano przed wyjazdem
 
     await travel.async_update({**plan(earliest_light="03:00:00"), "target": TOKYO})
     await hass.async_block_till_done()

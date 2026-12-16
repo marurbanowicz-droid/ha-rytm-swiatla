@@ -71,6 +71,9 @@
       },
       "sleep": {
         "name": "Sleep"
+      },
+      "travel_active": {
+        "name": "Time zone change plan"
       }
     },
     "select": {
@@ -230,6 +233,43 @@
             "name": "Lights"
           }
         }
+      },
+      "travel_shift": {
+        "name": "Light shift today",
+        "state_attributes": {
+          "target": {
+            "name": "Destination"
+          },
+          "time_zone": {
+            "name": "Time zone"
+          },
+          "diff_hours": {
+            "name": "Time difference"
+          },
+          "full_shift": {
+            "name": "Full shift"
+          },
+          "pre_shift": {
+            "name": "Shift before departure"
+          },
+          "departure": {
+            "name": "Departure"
+          },
+          "return": {
+            "name": "Return"
+          }
+        }
+      },
+      "travel_stage": {
+        "name": "Plan stage",
+        "state": {
+          "inactive": "Inactive",
+          "scheduled": "Scheduled",
+          "preparing": "Preparing",
+          "stay": "Stay",
+          "readapting": "Readapting",
+          "finished": "Finished"
+        }
       }
     },
     "button": {
@@ -238,6 +278,12 @@
       },
       "resume": {
         "name": "Resume"
+      },
+      "travel_normal_today": {
+        "name": "Normal rhythm today"
+      },
+      "travel_end": {
+        "name": "End plan"
       }
     }
   },

@@ -31,6 +31,7 @@ from .const import (
 from . import websocket
 from .controller import GroupController
 from .storage import RytmStore
+from .travel_manager import TravelManager
 
 PLATFORMS: list[Platform] = [
     Platform.BUTTON,
@@ -57,6 +58,7 @@ class RytmData:
     """Dane uruchomieniowe wpisu."""
 
     store: RytmStore
+    travel: TravelManager
     groups: dict[str, GroupController] = field(default_factory=dict)
 
 
@@ -121,11 +123,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: RytmConfigEntry) -> bool
     """Uruchom wszystkie grupy."""
     store = RytmStore(hass, entry.entry_id)
     await store.async_load()
-    data = RytmData(store=store)
+    data = RytmData(store=store, travel=TravelManager(hass, entry, store))
     for subentry_id, subentry in entry.subentries.items():
         if subentry.subentry_type != SUBENTRY_GROUP:
             continue
-        data.groups[subentry_id] = GroupController(hass, entry, subentry, store)
+        controller = GroupController(hass, entry, subentry, store)
+        controller.travel = data.travel
+        data.groups[subentry_id] = controller
+    data.travel.controllers = data.groups
     store.prune(set(data.groups))
     entry.runtime_data = data
 
@@ -133,6 +138,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: RytmConfigEntry) -> bool
     for controller in data.groups.values():
         await controller.async_start()
         entry.async_on_unload(controller.async_stop)
+    data.travel.async_start()
+    entry.async_on_unload(data.travel.async_stop)
 
     # Dodanie/zmiana/usunięcie grupy → przeładowanie wpisu
     entry.async_on_unload(entry.add_update_listener(_async_reload))

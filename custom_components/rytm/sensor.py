@@ -23,7 +23,8 @@ from .const import (
     S_KELVIN_MAX,
     S_KELVIN_MIN,
 )
-from .entity import RytmEntity
+from .entity import RytmEntity, RytmTravelEntity
+from .travel import STAGES
 
 
 async def async_setup_entry(
@@ -32,6 +33,10 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Dodaj encje."""
+    travel = entry.runtime_data.travel
+    async_add_entities(
+        [RytmTravelShiftSensor(travel, "travel_shift"), RytmTravelStageSensor(travel, "travel_stage")]
+    )
     for subentry_id, c in entry.runtime_data.groups.items():
         async_add_entities(
             [
@@ -154,3 +159,42 @@ class RytmPausedSensor(RytmEntity, SensorEntity):
     def extra_state_attributes(self) -> dict[str, Any]:
         """Lista wstrzymanych świateł."""
         return {"lights": sorted(self.controller.paused)}
+
+
+class RytmTravelShiftSensor(RytmTravelEntity, SensorEntity):
+    """Dzisiejsze przesunięcie świateł w minutach (ujemne = wcześniej).
+
+    Przydaje się np. do przesuwania budzika razem z planem.
+    """
+
+    _attr_native_unit_of_measurement = "min"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    @property
+    def native_value(self) -> int:
+        """Przesunięcie teraz."""
+        return round(self.travel.status()["shift_hours"] * 60)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Szczegóły planu."""
+        st = self.travel.status()
+        return {k: st[k] for k in ("target", "time_zone", "diff_hours", "full_shift", "pre_shift", "departure", "return")}
+
+
+class RytmTravelStageSensor(RytmTravelEntity, SensorEntity):
+    """Etap planu zmiany strefy."""
+
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = STAGES
+
+    @property
+    def native_value(self) -> str:
+        """Etap."""
+        return self.travel.status()["stage"]
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Dzień etapu."""
+        st = self.travel.status()
+        return {"day": st["day"], "days": st["days"]}

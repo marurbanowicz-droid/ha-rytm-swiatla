@@ -118,6 +118,31 @@ Po instalacji w pasku bocznym pojawia się **Rytm światła**: pełny panel do s
 
 Mapa świata jest wbudowana w integrację, więc globus działa bez dostępu do internetu.
 
+## Zmiana strefy (przestawianie przed podróżą)
+
+Sekcja **Zmiana strefy** w panelu prowadzi jeden plan podróży dla całej integracji, dla wybranych grup.
+Plan przesuwa rytm świateł dzień po dniu w stronę czasu w miejscu docelowym. Działa w trybach Słońce.
+
+- **Cel**: globus z celownikiem, wpisane współrzędne albo strefa z HA. Strefa czasowa i różnica czasu
+  liczą się same na dzień wyjazdu, z czasem letnim w obu miejscach.
+- **Terminy**: wyjazd (data i godzina), początek przestawiania, opcjonalnie powrót i liczba dni readaptacji.
+  Znaczniki „start”, „wyjazd” i „powrót” możesz też przeciągać na osi planu.
+- **Część zmiany przed wyjazdem**: domyślnie połowa. Resztę robisz po przylocie.
+- **Profil**: stały krok, łagodnie, przyspieszająco albo wg kierunku (wcześniej do 1 h na dobę, później do 1,5 h;
+  typowe zalecenie, nie porada medyczna). **Maks. krok na dobę** obcina część przed wyjazdem, jeśli nie zdążysz;
+  panel pokazuje to wprost.
+- **Tryb przesuwania**: przesuń krzywą domu (ta sama długość dnia) albo przejdź do słońca w miejscu docelowym
+  (razem z tamtejszą długością dnia i limitami w tamtejszym czasie).
+- **Kierunek**: najkrótsza droga, zawsze wcześniej albo zawsze później.
+- **Bezpieczniki**: najwcześniejsze rozjaśnianie i najpóźniejsze ściemnianie w czasie domowym.
+- **Podczas pobytu**: zwykły rytm, utrzymanie czasu docelowego albo wyłączenie Rytmu.
+- **Codzienne powiadomienie** o wybranej godzinie przez usługę `notify.*`, np.
+  „Zmiana strefy (Enoshima): przygotowanie, dzień 3 z 4. Przesunięcie świateł: −1 h 41 min. Rozjaśnianie 05:41–06:41, ściemnianie 15:48–17:18.”
+- Przesunięcie narasta płynnie przez całą dobę, bez skoku o północy.
+
+Encje urządzenia „Zmiana strefy”: przełącznik planu, sensor przesunięcia dziś (minuty, np. do przesuwania budzika),
+sensor etapu planu, przyciski „Zwykły rytm dziś” i „Zakończ plan”.
+
 ## Pulpit z kartami
 
 Gotowy widok Sekcje: [`dashboards/rytm_panel.yaml`](dashboards/rytm_panel.yaml).

@@ -9,6 +9,9 @@
         "state": {
           "off": "mdi:sleep-off"
         }
+      },
+      "travel_active": {
+        "default": "mdi:airplane-clock"
       }
     },
     "select": {
@@ -116,6 +119,20 @@
       },
       "paused_count": {
         "default": "mdi:pause-circle-outline"
+      },
+      "travel_shift": {
+        "default": "mdi:clock-time-four-outline"
+      },
+      "travel_stage": {
+        "default": "mdi:airplane",
+        "state": {
+          "inactive": "mdi:airplane-off",
+          "scheduled": "mdi:calendar-clock",
+          "preparing": "mdi:airplane-clock",
+          "stay": "mdi:airplane-landing",
+          "readapting": "mdi:home-clock",
+          "finished": "mdi:check-circle-outline"
+        }
       }
     },
     "button": {
@@ -124,6 +141,12 @@
       },
       "resume": {
         "default": "mdi:play-circle-outline"
+      },
+      "travel_normal_today": {
+        "default": "mdi:calendar-remove"
+      },
+      "travel_end": {
+        "default": "mdi:airplane-off"
       }
     }
   },

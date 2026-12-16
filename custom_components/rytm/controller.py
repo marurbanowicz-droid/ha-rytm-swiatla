@@ -166,7 +166,9 @@ class GroupController:
         self._own_set: set[str] = set()
         self._listeners: list[CALLBACK_TYPE] = []
         self._unsubs: list[CALLBACK_TYPE] = []
-        self._window_cache: tuple[tuple, curve.SunWindow] | None = None
+        self._window_cache: dict[tuple, curve.SunWindow] = {}
+        # Plan zmiany strefy (ustawiany przez __init__ po utworzeniu kontrolerów)
+        self.travel: Any = None
         self.clock: Callable[[], float] = _time.monotonic
 
     # ------------------------------------------------------------------ cykl
@@ -260,11 +262,19 @@ class GroupController:
     def async_set_setting(self, key: str, value: Any) -> None:
         """Zmień ustawienie i od razu zastosuj do świecących świateł."""
         self.settings[key] = value
-        self._window_cache = None
+        self._window_cache = {}
         self._store.async_save()
         self._notify()
         if self.active:
             # async_apply wysyła komendy tylko tam, gdzie wartości się zmieniły
+            self._schedule_apply()
+
+    @callback
+    def async_travel_changed(self) -> None:
+        """Plan zmiany strefy się zmienił – przelicz i zastosuj."""
+        self._window_cache = {}
+        self._notify()
+        if self.active:
             self._schedule_apply()
 
     @property
@@ -395,28 +405,99 @@ class GroupController:
 
     # --------------------------------------------------------------- krzywa
     def window(self, now: datetime | None = None) -> curve.SunWindow:
-        """Okna przejść na dzień zawierający `now`."""
+        """Okna przejść na dzień zawierający `now` (z planem zmiany strefy)."""
         now = now or dt_util.now()
-        day: date = dt_util.as_local(now).date()
+        return self.window_on(dt_util.as_local(now).date())
+
+    def _travel_eval(self):
+        travel = self.travel
+        if travel is None or not travel.eval.applies_to(self.subentry_id):
+            return None
+        return travel.eval
+
+    def window_on(self, day: date, travel_eval: Any = None) -> curve.SunWindow:
+        """Okna przejść na dany dzień.
+
+        `travel_eval` pozwala policzyć podgląd dla planu, który nie jest zapisany.
+        """
         s = self.settings
         lat, lon, _zone = self.location()
-        key = (day, self.mode == MODE_SUN_ZONE, lat, lon, *(s[k] for k in _CURVE_KEYS))
-        if self._window_cache and self._window_cache[0] == key:
-            return self._window_cache[1]
+        preview = travel_eval is not None
+        ev = travel_eval if preview else self._travel_eval()
+        key = (
+            day,
+            self.mode == MODE_SUN_ZONE,
+            lat,
+            lon,
+            *(s[k] for k in _CURVE_KEYS),
+            self.travel.version if (ev is not None and not preview) else None,
+        )
+        if not preview and key in self._window_cache:
+            return self._window_cache[key]
         sunrise, sunset = self._sun_events(day, lat, lon)
         window = self.window_for(day, sunrise, sunset)
-        self._window_cache = (key, window)
+        if ev is not None and self.mode in SUN_MODES:
+            target_window = None
+            if ev.plan.get("shift_mode") == "target_sun":
+                target_window = self.target_window(ev, day)
+            window = ev.adjust_window(
+                window,
+                rise_min=float(s[S_RISE_MINUTES]),
+                fall_min=float(s[S_FALL_MINUTES]),
+                target_window=target_window,
+            )
+        if not preview:
+            if len(self._window_cache) > 8:
+                self._window_cache.clear()
+            self._window_cache[key] = window
         return window
+
+    def target_window(self, ev: Any, day: date) -> curve.SunWindow | None:
+        """Okna przejść w miejscu docelowym (limity liczone w tamtejszym czasie)."""
+        target = ev.plan.get("target")
+        if not target or ev.target_tz is None:
+            return None
+        rise, fall = astral_events(
+            day, float(target["latitude"]), float(target["longitude"]), ev.target_tz
+        )
+        s = self.settings
+        return curve.effective_window(
+            day=day,
+            tz=ev.target_tz,
+            sunrise=rise,
+            sunset=fall,
+            sunrise_offset_min=float(s[S_SUNRISE_OFFSET]),
+            sunset_offset_min=float(s[S_SUNSET_OFFSET]),
+            latest_sunrise=_parse_time(s[S_LATEST_SUNRISE]),
+            earliest_sunset=_parse_time(s[S_EARLIEST_SUNSET]),
+            rise_min=float(s[S_RISE_MINUTES]),
+            fall_min=float(s[S_FALL_MINUTES]),
+        )
+
+    def _windows_around(self, now: datetime) -> list[curve.SunWindow]:
+        """Okna dnia bieżącego, a przy planie podróży także sąsiednich.
+
+        Przesunięte okno może wyjść poza dobę, więc bierzemy pod uwagę sąsiadów.
+        """
+        day = dt_util.as_local(now).date()
+        if self._travel_eval() is None:
+            return [self.window_on(day)]
+        return [self.window_on(day + timedelta(days=d)) for d in (0, -1, 1)]
 
     def sun_position(self, now: datetime | None = None) -> float:
         """Pozycja 0..1 na krzywej słońca."""
         now = now or dt_util.now()
-        return curve.position(now, self.window(now), self.settings[S_SHAPE])
+        shape = self.settings[S_SHAPE]
+        return max(curve.position(now, w, shape) for w in self._windows_around(now))
 
     def phase(self, now: datetime | None = None) -> str:
         """Faza dnia."""
         now = now or dt_util.now()
-        return curve.phase(now, self.window(now))
+        phases = [curve.phase(now, w) for w in self._windows_around(now)]
+        for ph in phases:
+            if ph != curve.PHASE_NIGHT:
+                return ph
+        return phases[0]
 
     def sun_values(self, now: datetime | None = None) -> tuple[float, int]:
         """Jasność (%) i barwa (K) wg krzywej słońca."""
@@ -432,6 +513,9 @@ class GroupController:
     def target(self, now: datetime | None = None) -> tuple[float, int] | None:
         """Wartości, które Rytm chce teraz ustawić (None = tryb wyłączony)."""
         if not self.active:
+            return None
+        ev = self._travel_eval()
+        if ev is not None and ev.suspends(now or dt_util.now()):
             return None
         if self.sleep:
             return (
@@ -464,7 +548,7 @@ class GroupController:
 
     def target_source(self) -> str:
         """Skąd pochodzi cel: sleep / manual / sun / off."""
-        if not self.active:
+        if self.target() is None:
             return "off"
         if self.sleep:
             return "sleep"
@@ -504,6 +588,9 @@ class GroupController:
                 for eid in self.lights
                 if (corr := self.correction(eid)) != (100.0, 0)
             },
+            "travel_shift": (
+                round(ev.shift_at(now), 2) if (ev := self._travel_eval()) else 0.0
+            ),
             "lights": list(self.lights),
             "paused": sorted(self.paused),
             "curve": self.day_curve(),
@@ -769,14 +856,14 @@ class GroupController:
 
 
 def astral_events(
-    day: date, lat: float, lon: float
+    day: date, lat: float, lon: float, tz: Any = None
 ) -> tuple[datetime | None, datetime | None]:
     """Wschód i zachód w podanym miejscu jako chwile w czasie (strefa HA).
 
     Wynik jest chwilą w czasie, więc zachód o 21:00 czasu polskiego
     w innej strefie oznacza zachód o 21:00 tutaj.
     """
-    tz = dt_util.get_default_time_zone()
+    tz = tz or dt_util.get_default_time_zone()
     observer = Observer(latitude=lat, longitude=lon)
     try:
         rise = astral_sunrise(observer, date=day, tzinfo=tz)

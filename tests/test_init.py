@@ -310,6 +310,8 @@ async def test_brightness_tolerance_setting(hass, hass_storage):
     await hass.async_block_till_done()
     assert not controller.paused
     controller.async_set_setting("tolerance_brightness", 3)
-    light_on(hass, L1, brightness=161, kelvin=2202, context=Context())
+    await hass.async_block_till_done()
+    controller.clock = lambda: 20_000.0
+    light_on(hass, L1, brightness=100, kelvin=2202, context=Context())
     await hass.async_block_till_done()
     assert L1 in controller.paused

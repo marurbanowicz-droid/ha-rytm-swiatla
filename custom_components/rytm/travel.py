@@ -88,6 +88,7 @@ DEFAULT_PLAN: dict[str, Any] = {
     "notify": None,  # np. "notify.mobile_app_telefon"
     "notify_time": "08:00:00",
     "normal_today": None,  # "YYYY-MM-DD" – „zwykły rytm dziś”
+    "shift_limits": True,  # limity dnia (najpóźniejszy wschód…) przesuwają się z zegarem
 }
 
 
@@ -247,8 +248,8 @@ class TravelEval:
             return STAGE_READAPTING
         return STAGE_FINISHED
 
-    def shift_at(self, moment: datetime) -> float:
-        """Przesunięcie świateł (h) w danej chwili."""
+    def fraction_at(self, moment: datetime) -> float:
+        """Postęp przestawienia 0..1 (1 = pełna adaptacja do celu)."""
         s = self.schedule
         stage = self.stage_at(moment)
         if s is None or stage in (STAGE_INACTIVE, STAGE_SCHEDULED, STAGE_FINISHED):
@@ -259,14 +260,19 @@ class TravelEval:
         if stage == STAGE_PREPARING:
             span = (s.departure - s.start).total_seconds()
             x = (moment - s.start).total_seconds() / span if span > 0 else 1.0
-            return s.pre_shift * profile(x, prof)
+            pre = s.pre_shift / s.full_shift if s.full_shift else 0.0
+            return pre * profile(x, prof)
         if stage == STAGE_STAY:
-            mode = self.plan.get("during_stay", STAY_NORMAL)
-            return s.full_shift if mode == STAY_HOLD else 0.0
+            return 1.0 if self.plan.get("during_stay", STAY_NORMAL) == STAY_HOLD else 0.0
         assert s.return_at is not None and s.readapt_end is not None
         span = (s.readapt_end - s.return_at).total_seconds()
         x = (moment - s.return_at).total_seconds() / span
-        return s.full_shift * (1 - profile(x, prof))
+        return 1 - profile(x, prof)
+
+    def shift_at(self, moment: datetime) -> float:
+        """Przesunięcie zegara rytmu (h) w danej chwili."""
+        s = self.schedule
+        return 0.0 if s is None else s.full_shift * self.fraction_at(moment)
 
     def _normal_today(self, moment: datetime) -> bool:
         day = self.plan.get("normal_today")
@@ -284,64 +290,132 @@ class TravelEval:
         groups = self.plan.get("groups") or []
         return self.enabled and (not groups or group_id in groups)
 
-    # ------------------------------------------------------------- okna
-    def adjust_window(
-        self,
-        base: curve.SunWindow,
-        *,
-        rise_min: float,
-        fall_min: float,
-        target_window: curve.SunWindow | None = None,
-    ) -> curve.SunWindow:
-        """Przesuń okna przejść zgodnie z planem i bezpiecznikami."""
-        s = self.schedule
-        if s is None:
-            return base
-        sr_shift = self.shift_at(base.sunrise)
-        ss_shift = self.shift_at(base.sunset)
-        if sr_shift == 0 and ss_shift == 0:
-            return base
-        if (
-            self.plan.get("shift_mode") == SHIFT_TARGET_SUN
-            and target_window is not None
-            and s.full_shift
-        ):
-            tw_rise = _near(target_window.sunrise, base.sunrise + timedelta(hours=s.full_shift))
-            tw_set = _near(target_window.sunset, base.sunset + timedelta(hours=s.full_shift))
-            sunrise = base.sunrise + (tw_rise - base.sunrise) * (sr_shift / s.full_shift)
-            sunset = base.sunset + (tw_set - base.sunset) * (ss_shift / s.full_shift)
-        else:
-            sunrise = base.sunrise + timedelta(hours=sr_shift)
-            sunset = base.sunset + timedelta(hours=ss_shift)
+    def target_local_date(self, moment: datetime) -> date | None:
+        """Data w miejscu docelowym."""
+        if self.target_tz is None:
+            return None
+        return moment.astimezone(self.target_tz).date()
 
-        half_r = timedelta(minutes=rise_min / 2)
-        half_f = timedelta(minutes=fall_min / 2)
-        day = base.sunrise.astimezone(self.home_tz).date()
-        earliest = datetime.combine(day, _parse_time(self.plan["earliest_light"]), tzinfo=self.home_tz)
-        latest_t = _parse_time(self.plan["latest_dim"])
-        latest = datetime.combine(day, latest_t, tzinfo=self.home_tz)
-        if latest_t < time(12):
-            latest += timedelta(days=1)
-        if sunrise - half_r < earliest:
-            sunrise = earliest + half_r
-        if sunset + half_f > latest:
-            sunset = latest - half_f
+
+@dataclass
+class DayPlan:
+    """Wynik planu dla jednego dnia (godziny w czasie domowym)."""
+
+    window: curve.SunWindow
+    shift_rise: float  # o ile przesunięty naturalny wschód (h)
+    shift_set: float  # o ile przesunięty naturalny zachód (h)
+    natural_rise: datetime | None
+    natural_set: datetime | None
+    limited_rise: bool  # o wschodzie zdecydował limit „najpóźniejszy wschód”
+    limited_set: bool  # o zachodzie zdecydował limit „najwcześniejszy zachód”
+    guarded: bool  # zadziałał bezpiecznik (najwcześniejsze / najpóźniejsze światło)
+
+
+def _limit_dt(day: date, value: Any, tz: tzinfo) -> datetime:
+    return datetime.combine(day, _parse_time(value), tzinfo=tz)
+
+
+def plan_day(
+    ev: TravelEval | None,
+    *,
+    day: date,
+    tz: tzinfo,
+    natural_rise: datetime | None,
+    natural_set: datetime | None,
+    target_rise: datetime | None,
+    target_set: datetime | None,
+    sunrise_offset: float,
+    sunset_offset: float,
+    latest_sunrise: Any,
+    earliest_sunset: Any,
+    rise_min: float,
+    fall_min: float,
+) -> DayPlan:
+    """Okna dnia z planem zmiany strefy.
+
+    - Wschód i zachód słońca przesuwają się NIEZALEŻNIE: przy „słońcu w miejscu
+      docelowym” każdy o swoją różnicę (np. wschód +1 h 40 min, zachód +6 h 16 min),
+      przy „przesuń krzywą domu” oba o różnicę czasu.
+    - Przesunięcie = postęp planu × pełna różnica danego zdarzenia.
+    - Offsety stosują się do przesuniętego słońca; limity dnia przesuwają się
+      z zegarem (opcja „shift_limits”) albo zostają w czasie domowym.
+    - Na końcu bezpieczniki: najwcześniejsze rozjaśnianie, najpóźniejsze ściemnianie.
+    """
+    latest = _limit_dt(day, latest_sunrise, tz)
+    earliest = _limit_dt(day, earliest_sunset, tz)
+    s = ev.schedule if ev is not None else None
+    full = s.full_shift if s is not None else 0.0
+    fr = ev.fraction_at(natural_rise or latest) if s is not None else 0.0
+    fs = ev.fraction_at(natural_set or earliest) if s is not None else 0.0
+
+    d_rise = d_set = full
+    if (
+        ev is not None
+        and ev.plan.get("shift_mode") == SHIFT_TARGET_SUN
+        and full
+    ):
+        if natural_rise is not None and target_rise is not None:
+            tr_ = _near(target_rise, natural_rise + timedelta(hours=full))
+            d_rise = (tr_ - natural_rise).total_seconds() / 3600
+        if natural_set is not None and target_set is not None:
+            ts_ = _near(target_set, natural_set + timedelta(hours=full))
+            d_set = (ts_ - natural_set).total_seconds() / 3600
+    shift_rise = fr * d_rise
+    shift_set = fs * d_set
+
+    if ev is None or ev.plan.get("shift_limits", True):
+        latest += timedelta(hours=fr * full)
+        earliest += timedelta(hours=fs * full)
+
+    cand_rise = (
+        natural_rise + timedelta(hours=shift_rise, minutes=sunrise_offset)
+        if natural_rise is not None
+        else None
+    )
+    cand_set = (
+        natural_set + timedelta(hours=shift_set, minutes=sunset_offset)
+        if natural_set is not None
+        else None
+    )
+    sunrise = latest if cand_rise is None else min(cand_rise, latest)
+    sunset = earliest if cand_set is None else max(cand_set, earliest)
+    limited_rise = cand_rise is None or cand_rise > latest
+    limited_set = cand_set is None or cand_set < earliest
+
+    half_r = timedelta(minutes=max(rise_min, 0) / 2)
+    half_f = timedelta(minutes=max(fall_min, 0) / 2)
+    guarded = False
+    if ev is not None and (fr or fs):
+        e_light = _limit_dt(day, ev.plan.get("earliest_light", "05:30:00"), tz)
+        dim_t = _parse_time(ev.plan.get("latest_dim", "23:30:00"))
+        l_dim = datetime.combine(day, dim_t, tzinfo=tz)
+        if dim_t < time(12):
+            l_dim += timedelta(days=1)
+        if sunrise - half_r < e_light:
+            sunrise = e_light + half_r
+            guarded = True
+        if sunset + half_f > l_dim:
+            sunset = l_dim - half_f
+            guarded = True
         if sunset - half_f < sunrise + half_r:
             sunset = sunrise + half_r + half_f
-        return curve.SunWindow(
+    return DayPlan(
+        window=curve.SunWindow(
             sunrise=sunrise,
             sunset=sunset,
             rise_start=sunrise - half_r,
             rise_end=sunrise + half_r,
             fall_start=sunset - half_f,
             fall_end=sunset + half_f,
-        )
-
-    def target_local_date(self, moment: datetime) -> date | None:
-        """Data w miejscu docelowym."""
-        if self.target_tz is None:
-            return None
-        return moment.astimezone(self.target_tz).date()
+        ),
+        shift_rise=shift_rise,
+        shift_set=shift_set,
+        natural_rise=natural_rise,
+        natural_set=natural_set,
+        limited_rise=limited_rise,
+        limited_set=limited_set,
+        guarded=guarded,
+    )
 
 
 def _near(value: datetime, reference: datetime) -> datetime:

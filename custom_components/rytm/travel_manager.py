@@ -241,12 +241,20 @@ class TravelManager:
                 "day_stage": fev.stage_at(morning),
             }
             if ref is not None:
-                w = ref.window_on(d, travel_eval=fev)
+                dp = ref.day_plan(d, travel_eval=fev)
+                w = dp.window
                 row.update(
                     rise_start=w.rise_start.isoformat(),
                     rise_end=w.rise_end.isoformat(),
                     fall_start=w.fall_start.isoformat(),
                     fall_end=w.fall_end.isoformat(),
+                    shift_rise=round(dp.shift_rise, 3),
+                    shift_set=round(dp.shift_set, 3),
+                    natural_rise=dp.natural_rise.isoformat() if dp.natural_rise else None,
+                    natural_set=dp.natural_set.isoformat() if dp.natural_set else None,
+                    limited_rise=dp.limited_rise,
+                    limited_set=dp.limited_set,
+                    guarded=dp.guarded,
                 )
             days.append(row)
             d += timedelta(days=1)
@@ -258,6 +266,17 @@ class TravelManager:
             t += timedelta(hours=6)
         result["days"] = days
         result["chart"] = chart
+        # pełne przesunięcia wschodu i zachodu (po przestawieniu) – dla dnia wyjazdu
+        if ref is not None:
+            full_ev = tr.TravelEval({**forced, "during_stay": tr.STAY_HOLD}, tz)
+            full_ev.fraction_at = lambda _m: 1.0  # type: ignore[method-assign]
+            dp = ref.day_plan(s.departure.date(), travel_eval=full_ev)
+            result["schedule"]["full_rise"] = round(dp.shift_rise, 3)
+            result["schedule"]["full_set"] = round(dp.shift_set, 3)
+            result["settings"] = {
+                "latest_sunrise": ref.settings.get("latest_sunrise"),
+                "earliest_sunset": ref.settings.get("earliest_sunset"),
+            }
         result["reference_group"] = ref.name if ref else None
         return result
 
@@ -293,10 +312,15 @@ class TravelManager:
             parts[0] += f", dzień {st['day']} z {st['days']}"
         parts[0] += "."
         if ref is not None:
-            w = ref.window_on(now.date())
+            dp = ref.day_plan(now.date())
+            w = dp.window
             hm = lambda d: dt_util.as_local(d).strftime("%H:%M")  # noqa: E731
-            shift = ev.shift_at(w.sunrise)
-            parts.append(f"Przesunięcie świateł: {tr.fmt_shift(shift)}.")
+            if abs(dp.shift_rise - dp.shift_set) < 1 / 60:
+                parts.append(f"Przesunięcie świateł: {tr.fmt_shift(dp.shift_rise)}.")
+            else:
+                parts.append(
+                    f"Wschód {tr.fmt_shift(dp.shift_rise)}, zachód {tr.fmt_shift(dp.shift_set)}."
+                )
             parts.append(
                 f"Rozjaśnianie {hm(w.rise_start)}–{hm(w.rise_end)}, "
                 f"ściemnianie {hm(w.fall_start)}–{hm(w.fall_end)}."

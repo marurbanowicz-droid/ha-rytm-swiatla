@@ -92,23 +92,74 @@ def test_normal_today_and_inactive():
     assert not tr.TravelEval(plan(target=None), WAW).ready
 
 
-def _base():
-    return curve.SunWindow(
-        sunrise=at(2026, 12, 21, 7, 40), sunset=at(2026, 12, 21, 18, 30),
-        rise_start=at(2026, 12, 21, 7, 10), rise_end=at(2026, 12, 21, 8, 10),
-        fall_start=at(2026, 12, 21, 17, 45), fall_end=at(2026, 12, 21, 19, 15),
+def _day(ev, **kw):
+    from custom_components.rytm.controller import astral_events
+    from datetime import date
+
+    d = date(2026, 12, 21)
+    nr, ns = astral_events(d, 52.23, 21.01, WAW)
+    tr_, ts = astral_events(d, -3.73, -38.52, WAW)  # Fortaleza
+    params = dict(
+        day=d, tz=WAW, natural_rise=nr, natural_set=ns, target_rise=tr_, target_set=ts,
+        sunrise_offset=0, sunset_offset=-30, latest_sunrise="08:00:00", earliest_sunset="18:30:00",
+        rise_min=60, fall_min=90,
     )
+    params.update(kw)
+    return tr.plan_day(ev, **params)
 
 
-def test_adjust_window_shift_and_guard():
-    ev = tr.TravelEval(plan(profile="linear", max_step=2, earliest_light="03:00:00"), WAW)
-    w = ev.adjust_window(_base(), rise_min=60, fall_min=90)
-    shift = ev.shift_at(_base().sunrise)
-    assert w.sunrise == _base().sunrise + timedelta(hours=shift)
-    # bezpiecznik: rozjaśnianie nie przed 07:00
-    ev2 = tr.TravelEval(plan(profile="linear", max_step=2, earliest_light="07:00:00"), WAW)
-    w2 = ev2.adjust_window(_base(), rise_min=60, fall_min=90)
-    assert w2.rise_start == at(2026, 12, 21, 7, 0)
+FORTALEZA = {"latitude": -3.73, "longitude": -38.52, "name": "Fortaleza", "time_zone": "America/Fortaleza"}
+
+
+def test_plan_day_without_plan_matches_curve():
+    from datetime import date, time as dtime
+
+    d = _day(None)
+    ref = curve.effective_window(
+        day=date(2026, 12, 21), tz=WAW, sunrise=d.natural_rise, sunset=d.natural_set,
+        sunrise_offset_min=0, sunset_offset_min=-30, latest_sunrise=dtime(8),
+        earliest_sunset=dtime(18, 30), rise_min=60, fall_min=90,
+    )
+    assert d.window == ref and d.limited_set and not d.limited_rise
+
+
+def test_target_sun_shifts_rise_and_set_independently():
+    # pełna adaptacja (pobyt z utrzymaniem czasu docelowego) do Fortalezy
+    ev = tr.TravelEval(plan(target=FORTALEZA, shift_mode="target_sun", during_stay="hold",
+                            earliest_light="00:00:00", latest_dim="23:59:00", shift_limits=False), WAW)
+    ev.plan["normal_today"] = None
+    import datetime as _dt
+    ev.fraction_at = lambda _m: 1.0  # noqa: E731 – pełna adaptacja
+    d = _day(ev, earliest_sunset="00:00:00", latest_sunrise="23:59:00")
+    assert 1.4 < d.shift_rise < 1.9  # wschód w Fortalezie ok. 1 h 40 min później (czas polski)
+    assert 6.0 < d.shift_set < 6.5  # zachód ok. 6 h 16 min później
+    assert d.window.sunset == d.natural_set + _dt.timedelta(hours=d.shift_set, minutes=-30)
+
+    # połowa drogi: oba przesunięcia o połowę, każde osobno
+    ev.fraction_at = lambda _m: 0.5  # noqa: E731
+    h = _day(ev, earliest_sunset="00:00:00", latest_sunrise="23:59:00")
+    assert h.shift_rise == pytest.approx(d.shift_rise / 2) and h.shift_set == pytest.approx(d.shift_set / 2)
+
+
+def test_home_curve_shifts_both_by_clock_and_limits_option():
+    ev = tr.TravelEval(plan(target=FORTALEZA, earliest_light="00:00:00", latest_dim="23:59:00"), WAW)
+    ev.fraction_at = lambda _m: 0.5  # noqa: E731
+    full = ev.schedule.full_shift
+    assert full == 4  # Fortaleza 4 h za Polską → światło później
+    d = _day(ev)
+    assert d.shift_rise == d.shift_set == 2
+    # limit „najwcześniejszy zachód 18:30” przesuwa się z zegarem → 20:30
+    assert d.window.sunset.strftime("%H:%M") == "20:30" and d.limited_set
+    ev.plan["shift_limits"] = False
+    d2 = _day(ev)
+    assert d2.window.sunset.strftime("%H:%M") == "18:30"  # limit w czasie domowym
+
+
+def test_guard_earliest_light():
+    ev = tr.TravelEval(plan(earliest_light="07:00:00"), WAW)  # Tokio: światło wcześniej
+    ev.fraction_at = lambda _m: 0.5  # noqa: E731
+    d = _day(ev)
+    assert d.window.rise_start.strftime("%H:%M") == "07:00" and d.guarded
 
 
 def test_fmt_shift():

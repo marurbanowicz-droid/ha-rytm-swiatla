@@ -18,6 +18,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_INTERVAL,
+    CONF_LIGHTS,
     CONF_SEPARATE,
     CONF_TRANSITION,
     CONTROLS,
@@ -28,6 +29,7 @@ from .const import (
     S_CONTROL,
     S_EARLIEST_SUNSET,
     S_FALL_MINUTES,
+    S_GRACE,
     S_KELVIN_MAX,
     S_KELVIN_MIN,
     S_LATEST_SUNRISE,
@@ -35,12 +37,16 @@ from .const import (
     S_LONGITUDE,
     S_MANUAL_BRIGHTNESS,
     S_MANUAL_KELVIN,
+    S_ON_TRANSITION,
+    S_QUICK_TRANSITION,
     S_RISE_MINUTES,
     S_SHAPE,
     S_SLEEP_BRIGHTNESS,
     S_SLEEP_KELVIN,
     S_SUNRISE_OFFSET,
     S_SUNSET_OFFSET,
+    S_TOL_BRIGHTNESS,
+    S_TOL_MIRED,
     S_ZONE,
     SHAPES,
     ZONE_COORDINATES,
@@ -73,6 +79,11 @@ SETTING_KEYS = (
     S_ZONE,
     S_LATITUDE,
     S_LONGITUDE,
+    S_TOL_BRIGHTNESS,
+    S_TOL_MIRED,
+    S_GRACE,
+    S_QUICK_TRANSITION,
+    S_ON_TRANSITION,
 )
 
 
@@ -119,6 +130,11 @@ SETTINGS_SCHEMA = vol.Schema(
         vol.Optional(S_LONGITUDE): vol.Any(
             None, vol.All(vol.Coerce(float), vol.Range(-180, 180))
         ),
+        vol.Optional(S_TOL_BRIGHTNESS): vol.All(vol.Coerce(float), vol.Range(1, 20)),
+        vol.Optional(S_TOL_MIRED): vol.All(vol.Coerce(float), vol.Range(2, 60)),
+        vol.Optional(S_GRACE): _int(0, 120),
+        vol.Optional(S_QUICK_TRANSITION): _int(0, 30),
+        vol.Optional(S_ON_TRANSITION): _int(0, 10),
     }
 )
 
@@ -324,6 +340,8 @@ async def ws_resume(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional(CONF_INTERVAL): vol.All(vol.Coerce(int), vol.Range(15, 900)),
         vol.Optional(CONF_TRANSITION): vol.All(vol.Coerce(int), vol.Range(0, 300)),
         vol.Optional(CONF_SEPARATE): cv.boolean,
+        vol.Optional("name"): vol.All(str, vol.Length(min=1, max=60)),
+        vol.Optional(CONF_LIGHTS): vol.All(cv.entity_ids, vol.Length(min=1)),
     }
 )
 @websocket_api.require_admin
@@ -335,10 +353,28 @@ def ws_config(hass: HomeAssistant, connection, msg) -> None:
     entry = controller.entry
     subentry = entry.subentries[controller.subentry_id]
     data = dict(subentry.data)
+    if CONF_LIGHTS in msg:
+        if any(not eid.startswith("light.") for eid in msg[CONF_LIGHTS]):
+            connection.send_error(msg["id"], "invalid_format", "Tylko encje light.*")
+            return
+        taken = {
+            eid
+            for sid, sub in entry.subentries.items()
+            if sid != controller.subentry_id
+            for eid in sub.data.get(CONF_LIGHTS, [])
+        }
+        clash = sorted(taken & set(msg[CONF_LIGHTS]))
+        if clash:
+            connection.send_error(
+                msg["id"], "light_in_other_group", f"Już w innej grupie: {', '.join(clash)}"
+            )
+            return
+        data[CONF_LIGHTS] = list(msg[CONF_LIGHTS])
     for key in (CONF_INTERVAL, CONF_TRANSITION, CONF_SEPARATE):
         if key in msg:
             data[key] = msg[key]
-    hass.config_entries.async_update_subentry(entry, subentry, data=data)
+    title = msg.get("name", subentry.title).strip() or subentry.title
+    hass.config_entries.async_update_subentry(entry, subentry, data=data, title=title)
     connection.send_result(msg["id"], {"reloading": True})
 
 
@@ -447,6 +483,7 @@ TRAVEL_SCHEMA = vol.Schema(
         vol.Optional("groups"): [str],
         vol.Optional("notify"): vol.Any(None, "", cv.service),
         vol.Optional("notify_time"): _time_str,
+        vol.Optional("shift_limits"): cv.boolean,
         vol.Optional("normal_today"): vol.Any(None, _date_str),
     }
 )

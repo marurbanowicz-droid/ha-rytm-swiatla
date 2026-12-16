@@ -3,7 +3,7 @@
  * Serwowany i rejestrowany przez integrację (/rytm).
  */
 
-const PANEL_VERSION = "0.8.1";
+const PANEL_VERSION = "0.9.0";
 const BASE = "/rytm_static";
 
 /* ------------------------------------------------------------------ teksty */
@@ -93,6 +93,34 @@ const TXT = {
     coordinates: "współrzędne",
     unsaved: "niezapisana zmiana",
     error: "Nie udało się zapisać",
+    more: "Więcej ustawień",
+    adv_curve_hint: "Jak często i jak płynnie Rytm wysyła zmiany do świateł.",
+    quick_tr: "Przejście po zmianie ustawień",
+    on_tr: "Przejście przy włączeniu światła",
+    reload_note: "Interwał i przejście zapisują się w konfiguracji grupy i przeładowują integrację.",
+    corr_hint: "Korekty zmieniają jasność (×) i barwę (±K) pojedynczych świateł względem celu grupy.",
+    tol_b: "Tolerancja jasności",
+    tol_m: "Tolerancja barwy",
+    grace: "Margines po przejściu",
+    tol_hint: "Odchylenie stanu większe niż tolerancja oznacza ręczną zmianę i wstrzymuje światło. Większe wartości = mniej fałszywych wstrzymań, mniejsze = szybsza reakcja na pilota.",
+    group_cfg: "Grupa",
+    group_name: "Nazwa grupy",
+    find_light: "Szukaj światła",
+    in_group: "w grupie",
+    need_light: "Wybierz co najmniej jedno światło",
+    corr_short: "korekta",
+    rise_s: "wschód",
+    set_s: "zachód",
+    sun_there: "słońce tam po przestawieniu",
+    col_sun: "Słońce w domu (wsch./zach.)",
+    note_limit: "godzinę wyznacza limit grupy (najpóźniejszy wschód {r}, najwcześniejszy zachód {s}), a nie słońce.",
+    note_limit_shift: "Limity przesuwają się razem z planem (zmienisz to w Zaawansowanych).",
+    note_limit_home: "Limity zostają w czasie domowym.",
+    note_guard: "zadziałał bezpiecznik planu (rozjaśnianie nie przed {e}, ściemnianie nie po {l}).",
+    md_home: "Wschód i zachód przesuwają się o tę samą różnicę czasu.",
+    md_target: "Wschód i zachód przesuwają się niezależnie, każdy o swoją różnicę względem słońca w domu.",
+    shift_limits: "Przesuwaj limity dnia razem z planem",
+    shift_limits_hint: "Włączone: limity (np. najwcześniejszy zachód 18:30) przesuwają się z zegarem i po przestawieniu działają w czasie docelowym. Wyłączone: zostają w czasie domowym, więc zimą mogą zasłonić część przesunięcia.",
     tz_title: "Zmiana strefy",
     tz_active: "Plan aktywny",
     tz_only_sun: "Plan przesuwa krzywą w trybach Słońce. W bieżącym trybie nie ma wpływu na światła.",
@@ -146,7 +174,7 @@ const TXT = {
     ref_group: "dla grupy",
     col_day: "Dzień",
     col_stage: "Etap",
-    col_shift: "Przesunięcie",
+    col_shift: "Przesunięcie słońca",
     col_up: "Rozjaśnianie",
     col_down: "Ściemnianie",
     earlier: "wcześniej",
@@ -260,6 +288,34 @@ const TXT = {
     coordinates: "coordinates",
     unsaved: "unsaved change",
     error: "Couldn't save",
+    more: "More settings",
+    adv_curve_hint: "How often and how smoothly Rhythm sends changes to the lights.",
+    quick_tr: "Transition after a settings change",
+    on_tr: "Transition when a light turns on",
+    reload_note: "Interval and transition are stored in the group configuration and reload the integration.",
+    corr_hint: "Corrections change brightness (×) and colour (±K) of single lights relative to the group target.",
+    tol_b: "Brightness tolerance",
+    tol_m: "Colour tolerance",
+    grace: "Grace after transition",
+    tol_hint: "A state deviation above the tolerance means a manual change and pauses the light. Higher = fewer false pauses, lower = faster reaction to a remote.",
+    group_cfg: "Group",
+    group_name: "Group name",
+    find_light: "Find a light",
+    in_group: "in group",
+    need_light: "Select at least one light",
+    corr_short: "correction",
+    rise_s: "sunrise",
+    set_s: "sunset",
+    sun_there: "sun there after adapting",
+    col_sun: "Sun at home (rise/set)",
+    note_limit: "the time comes from the group limit (latest sunrise {r}, earliest sunset {s}), not from the sun.",
+    note_limit_shift: "Limits move with the plan (change it in Advanced).",
+    note_limit_home: "Limits stay in home time.",
+    note_guard: "a plan safeguard applied (no brightening before {e}, no dimming after {l}).",
+    md_home: "Sunrise and sunset move by the same time difference.",
+    md_target: "Sunrise and sunset move independently, each by its own difference from the sun at home.",
+    shift_limits: "Move the day limits with the plan",
+    shift_limits_hint: "On: limits (e.g. earliest sunset 18:30) move with the clock and work in destination time after adapting. Off: they stay in home time, so in winter they can hide part of the shift.",
     tz_title: "Time zone change",
     tz_active: "Plan active",
     tz_only_sun: "The plan shifts the curve in Sun modes. In the current mode it doesn't affect the lights.",
@@ -313,7 +369,7 @@ const TXT = {
     ref_group: "for group",
     col_day: "Day",
     col_stage: "Stage",
-    col_shift: "Shift",
+    col_shift: "Sun shift",
     col_up: "Brightening",
     col_down: "Dimming",
     earlier: "earlier",
@@ -1373,8 +1429,18 @@ class TravelTimeline {
     const col = themeColors(this.c);
     const t = this.t;
     const full = this.d.schedule.full_shift;
-    const lo = Math.min(0, full);
-    const hi = Math.max(0, full);
+    const two = this.d.plan.shift_mode === "target_sun";
+    const series = two
+      ? [
+          { key: "shift_rise", color: "#BA7517", label: t.rise_s },
+          { key: "shift_set", color: "#534AB7", label: t.set_s },
+        ]
+      : [{ key: "day_shift", color: "#D85A30" }];
+    const vals = [0, full];
+    for (const c of this.cols) if (!c.gap) for (const sr of series) vals.push(c[sr.key] ?? c.day_shift ?? 0);
+    if (two) vals.push(this.d.schedule.full_rise ?? 0, this.d.schedule.full_set ?? 0);
+    const lo = Math.min(...vals);
+    const hi = Math.max(...vals);
     const top = 52;
     const bottom = h - this.pad.b - 14;
     const Y = (v) => top + ((bottom - top) * (hi - v)) / (hi - lo || 1);
@@ -1422,42 +1488,58 @@ class TravelTimeline {
       ctx.stroke();
       text(this.pad.l - 6, Y(v), v === 0 ? "0" : `${v > 0 ? "+" : "−"}${Math.abs(v)} h`, "right");
     }
-    // linia i punkty
-    const pts = this.cols.map((c, i) => (c.gap ? null : [this.X(i), Y(c.day_shift), c]));
-    ctx.strokeStyle = C.line;
-    ctx.lineWidth = 2.5;
-    ctx.lineJoin = "round";
-    for (let i = 1; i < pts.length; i++) {
-      const a = pts[i - 1] || pts[i - 2];
-      const b = pts[i];
-      if (!a || !b) continue;
-      ctx.setLineDash(pts[i - 1] ? [] : [4, 4]);
-      ctx.beginPath();
-      ctx.moveTo(a[0], a[1]);
-      ctx.lineTo(b[0], b[1]);
-      ctx.stroke();
-    }
-    ctx.setLineDash([]);
+    // linie i punkty (dwie przy „słońcu w miejscu docelowym”: wschód i zachód)
     const today = dateInTz(Date.now(), this.tz);
+    for (const sr of series) {
+      const val = (c) => c[sr.key] ?? c.day_shift ?? 0;
+      const pts = this.cols.map((c, i) => (c.gap ? null : [this.X(i), Y(val(c)), c]));
+      ctx.strokeStyle = sr.color;
+      ctx.lineWidth = 2.5;
+      ctx.lineJoin = "round";
+      for (let i = 1; i < pts.length; i++) {
+        const a = pts[i - 1] || pts[i - 2];
+        const b = pts[i];
+        if (!a || !b) continue;
+        ctx.setLineDash(pts[i - 1] ? [] : [4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(a[0], a[1]);
+        ctx.lineTo(b[0], b[1]);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      pts.forEach((p) => {
+        if (!p) return;
+        ctx.beginPath();
+        ctx.arc(p[0], p[1], p[2].date === today ? 5.5 : 4, 0, 2 * Math.PI);
+        ctx.fillStyle = sr.color;
+        ctx.fill();
+        if (p[2].date === today) {
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = col.text;
+          ctx.stroke();
+        }
+      });
+    }
     this.cols.forEach((c, i) => {
       if (c.gap) {
         text(this.X(i), (Y(hi) + Y(lo)) / 2, "…", "center", col.sub, true);
         text(this.X(i), h - 12, "…");
         return;
       }
-      const p = pts[i];
-      ctx.beginPath();
-      ctx.arc(p[0], p[1], c.date === today ? 5.5 : 4, 0, 2 * Math.PI);
-      ctx.fillStyle = C.line;
-      ctx.fill();
-      if (c.date === today) {
-        ctx.lineWidth = 2;
-        ctx.strokeStyle = col.text;
-        ctx.stroke();
-      }
-      const [yy, mm, dd] = c.date.split("-");
+      const [, mm, dd] = c.date.split("-");
       text(this.X(i), h - 12, `${dd}.${mm}`, "center", c.date === today ? col.text : col.sub, c.date === today);
     });
+    if (two) {
+      let lx = w - this.pad.r;
+      for (const sr of [...series].reverse()) {
+        ctx.font = "500 11px Roboto, Noto, sans-serif";
+        const tw = ctx.measureText(sr.label).width;
+        text(lx, 44, sr.label, "right", sr.color, true);
+        ctx.fillStyle = sr.color;
+        ctx.fillRect(lx - tw - 18, 42, 12, 3);
+        lx -= tw + 30;
+      }
+    }
     // znaczniki
     const mark = (k, label, color) => {
       const i = this.col(this.m[k]);
@@ -1485,7 +1567,7 @@ class TravelTimeline {
     mark("start", t.start_m, "#BA7517");
     mark("dep", t.dep_m, "#993C1D");
     mark("ret", t.ret_m, "#534AB7");
-    if (this.preview) text(w - this.pad.r, 44, t.preview_badge, "right", col.text, true);
+    if (this.preview) text(w - this.pad.r, two ? 58 : 44, t.preview_badge, "right", col.text, true);
   }
 }
 
@@ -1572,6 +1654,28 @@ const STYLE = `
   input[type=date], input[type=datetime-local] { font: inherit; font-size: 14px; padding: 7px 9px; border-radius: 6px;
            border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); }
   .sw-c { font-size: 13px; display: inline-flex; gap: 6px; align-items: center; }
+  .sec .sh { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .shb { flex: 1; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; background: none; border: none; padding: 0;
+         cursor: pointer; text-align: left; color: inherit; font: inherit; min-width: 200px; }
+  .shb h2 { font-size: 16px; font-weight: 500; margin: 0; }
+  .chev { display: inline-block; transition: transform .15s; color: var(--secondary-text-color); font-size: 14px; width: 14px; }
+  .sec.closed .chev { transform: rotate(-90deg); }
+  .sec .sb { margin-top: 12px; }
+  .sec.closed .sb { display: none; }
+  details.lvl { margin-top: 14px; border-top: 1px solid var(--divider-color); padding-top: 4px; }
+  details.lvl > summary { font-size: 13px; font-weight: 500; color: var(--primary-text-color); margin-top: 8px; }
+  details.lvl.adv > summary { color: var(--secondary-text-color); }
+  .lvlb { margin-top: 10px; }
+  .lights .cc { display: none; }
+  .lights.withcorr .cc { display: flex; }
+  .lights.withcorr .ctag { display: none; }
+  .lights:not(.withcorr) .lr { grid-template-columns: minmax(0,1fr) auto; }
+  .ctag { color: var(--secondary-text-color); }
+  .members { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 4px 14px; max-height: 280px;
+             overflow-y: auto; margin-top: 8px; padding: 6px; border: 1px solid var(--divider-color); border-radius: 8px; }
+  .mem { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; padding: 3px 0; }
+  .mem.dis { opacity: .5; }
+  .sun-c { color: var(--secondary-text-color); }
   @media (max-width: 640px) {
     .lights .lr { grid-template-columns: 1fr 1fr; }
     .lights .lr .nm { grid-column: 1 / -1; }
@@ -1746,6 +1850,40 @@ class RytmPanel extends HTMLElement {
   }
 
   /* ------------------------------------------------------------ render */
+  _isOpen(key, dflt = false) {
+    if (!this._openSet) {
+      try {
+        this._openSet = new Set(JSON.parse(localStorage.getItem("rytm-panel-open") || "null") || ["sec-curve", "sec-loc", "sec-manual", "sec-sleep", "sec-travel", "sec-lights"]);
+      } catch (_e) {
+        this._openSet = new Set(["sec-curve", "sec-loc", "sec-manual", "sec-sleep", "sec-travel", "sec-lights"]);
+      }
+    }
+    return this._openSet.has(key) || (dflt && !this._openSet.has(`!${key}`));
+  }
+
+  _setOpen(key, open) {
+    this._isOpen(key);
+    this._openSet.delete(key);
+    this._openSet.delete(`!${key}`);
+    this._openSet.add(open ? key : `!${key}`);
+    try {
+      localStorage.setItem("rytm-panel-open", JSON.stringify([...this._openSet]));
+    } catch (_e) {
+      /* brak storage */
+    }
+  }
+
+  _section(key, title, body, { more = "", adv = "", right = "", sub = "" } = {}) {
+    const open = this._isOpen(`sec-${key}`);
+    const t = this.t;
+    return `<div class="card sec ${open ? "" : "closed"}" data-sec="${key}">
+      <div class="sh"><button class="shb" data-shead="${key}" aria-expanded="${open}"><span class="chev">▾</span><h2>${esc(title)}</h2>${sub ? `<span class="hint">${sub}</span>` : ""}</button>${right}</div>
+      <div class="sb">${body}
+        ${more ? `<details class="lvl" data-det="more-${key}" ${this._isOpen(`more-${key}`) ? "open" : ""}><summary>${esc(t.more)}</summary><div class="lvlb">${more}</div></details>` : ""}
+        ${adv ? `<details class="lvl adv" data-det="adv-${key}" ${this._isOpen(`adv-${key}`) ? "open" : ""}><summary>${esc(t.advanced)}</summary><div class="lvlb">${adv}</div></details>` : ""}
+      </div></div>`;
+  }
+
   _render() {
     const t = this.t;
     const data = this._data;
@@ -1762,11 +1900,11 @@ class RytmPanel extends HTMLElement {
     const tk = g.card.target_kelvin;
     const lights = this._lights(g);
     const isAdmin = this._hass.user?.is_admin !== false;
-
     const seg = (key, value, opts) =>
       `<div class="seg" data-seg="${key}">${opts
         .map(([v, label]) => `<button data-v="${v}" class="${v === value ? "on" : ""}">${esc(label)}</button>`)
         .join("")}</div>`;
+    const controlSeg = seg("control", s.control, [["both", t.both], ["brightness", t.brightness], ["color_temp", t.color_only]]);
 
     let html = `<div class="tabs">${data.groups
       .map((x) => `<button class="tab ${x.id === g.id ? "on" : ""}" data-tab="${x.id}">${esc(x.name)}</button>`)
@@ -1781,82 +1919,121 @@ class RytmPanel extends HTMLElement {
     if (mode === "off") html += `<div class="card"><div class="hint">${esc(t.off_info)}</div></div>`;
 
     if (sun) {
-      html += `<div class="card">
-        <div class="ct"><h2>${esc(t.curve)}</h2><span class="hint">${esc(t.drag_hint)}</span></div>
-        <div class="cw"><canvas id="curve"></canvas></div>
-        <div class="ct" style="margin-top:12px"><span class="hint">${esc(t.color)} – ${esc(t.color_hint)}</span></div>
-        <div class="cw"><canvas id="kbar"></canvas></div>
-        <div class="row2">
-          ${seg("shape", s.shape, [["linear", t.linear], ["smooth", t.smooth]])}
-          ${seg("control", s.control, [["both", t.both], ["brightness", t.brightness], ["color_temp", t.color_only]])}
-        </div>
-        <details ${this._openExact ? "open" : ""} data-det="exact"><summary>${esc(t.exact)}</summary>
-          <div class="grid">
-            ${this._num("brightness_min", t.b_min, s.brightness_min, 1, 100, 1, "%")}
-            ${this._num("brightness_max", t.b_max, s.brightness_max, 1, 100, 1, "%")}
-            ${this._num("kelvin_min", t.k_min, s.kelvin_min, 2000, 6500, 50, "K")}
-            ${this._num("kelvin_max", t.k_max, s.kelvin_max, 2000, 6500, 50, "K")}
-            ${this._num("sunrise_offset", t.off_rise, s.sunrise_offset, -180, 180, 5, "min")}
-            ${this._num("sunset_offset", t.off_set, s.sunset_offset, -180, 180, 5, "min")}
-            ${this._time("latest_sunrise", t.lim_rise, s.latest_sunrise)}
-            ${this._time("earliest_sunset", t.lim_set, s.earliest_sunset)}
-            ${this._num("rise_minutes", t.rise_d, s.rise_minutes, 0, 240, 5, "min")}
-            ${this._num("fall_minutes", t.fall_d, s.fall_minutes, 0, 240, 5, "min")}
-          </div>
-        </details>
-      </div>`;
+      html += this._section(
+        "curve",
+        t.curve,
+        `<div class="hint" style="margin-bottom:6px">${esc(t.drag_hint)}</div>
+         <div class="cw"><canvas id="curve"></canvas></div>
+         <div class="ct" style="margin-top:12px"><span class="hint">${esc(t.color)} – ${esc(t.color_hint)}</span></div>
+         <div class="cw"><canvas id="kbar"></canvas></div>`,
+        {
+          more: `<div class="row2" style="margin-top:0">${seg("shape", s.shape, [["linear", t.linear], ["smooth", t.smooth]])}${controlSeg}</div>
+            <div class="grid">
+              ${this._num("brightness_min", t.b_min, s.brightness_min, 1, 100, 1, "%")}
+              ${this._num("brightness_max", t.b_max, s.brightness_max, 1, 100, 1, "%")}
+              ${this._num("kelvin_min", t.k_min, s.kelvin_min, 2000, 6500, 50, "K")}
+              ${this._num("kelvin_max", t.k_max, s.kelvin_max, 2000, 6500, 50, "K")}
+              ${this._num("sunrise_offset", t.off_rise, s.sunrise_offset, -180, 180, 5, "min")}
+              ${this._num("sunset_offset", t.off_set, s.sunset_offset, -180, 180, 5, "min")}
+              ${this._time("latest_sunrise", t.lim_rise, s.latest_sunrise)}
+              ${this._time("earliest_sunset", t.lim_set, s.earliest_sunset)}
+              ${this._num("rise_minutes", t.rise_d, s.rise_minutes, 0, 240, 5, "min")}
+              ${this._num("fall_minutes", t.fall_d, s.fall_minutes, 0, 240, 5, "min")}
+            </div>`,
+          adv: `<div class="hint">${esc(t.adv_curve_hint)}</div>
+            <div class="grid">
+              ${isAdmin ? `<label class="f">${esc(t.interval)} (s)<input type="number" data-cfg="interval" min="15" max="900" step="5" value="${g.config.interval}"></label>
+              <label class="f">${esc(t.transition)} (s)<input type="number" data-cfg="transition" min="0" max="300" step="1" value="${g.config.transition}"></label>` : ""}
+              ${this._num("quick_transition", t.quick_tr, s.quick_transition, 0, 30, 1, "s")}
+              ${this._num("on_transition", t.on_tr, s.on_transition, 0, 10, 1, "s")}
+            </div>${isAdmin ? `<div class="hint" style="margin-top:6px">${esc(t.reload_note)}</div>` : ""}`,
+        },
+      );
     }
 
-    if (mode === "sun_zone") html += this._locationHtml(g);
+    if (mode === "sun_zone") html += this._section("loc", t.location, this._locationHtml(g));
 
     if (mode === "manual") {
-      html += `<div class="card">
-        <div class="ct"><h2>${esc(t.manual_pad)}</h2><span class="hint">${esc(t.manual_hint)}</span></div>
-        <div class="cw"><canvas id="pad"></canvas></div>
-        <div class="row2">${seg("control", s.control, [["both", t.both], ["brightness", t.brightness], ["color_temp", t.color_only]])}</div>
-      </div>`;
+      html += this._section(
+        "manual",
+        t.manual_pad,
+        `<div class="hint" style="margin-bottom:6px">${esc(t.manual_hint)}</div><div class="cw"><canvas id="pad"></canvas></div>`,
+        {
+          more: `<div class="row2" style="margin-top:0">${controlSeg}</div><div class="grid">
+            ${this._num("manual_brightness", t.brightness, s.manual_brightness, 1, 100, 1, "%")}
+            ${this._num("manual_kelvin", t.color, s.manual_kelvin, 2000, 6500, 50, "K")}</div>`,
+          adv: `<div class="grid">${this._num("quick_transition", t.quick_tr, s.quick_transition, 0, 30, 1, "s")}
+            ${this._num("on_transition", t.on_tr, s.on_transition, 0, 10, 1, "s")}</div>`,
+        },
+      );
     }
 
-    if (s.sleep) {
-      const sc = rgba(kRgb(s.sleep_kelvin), 0.25 + (0.75 * s.sleep_brightness) / 100);
-      html += `<div class="card">
-        <div class="ct"><h2>${esc(t.sleep_card)}</h2><span class="hint">${esc(t.sleep_hint)}</span></div>
-        <div style="display:flex;gap:16px;align-items:center">
-          <div class="swatch" style="background:${sc}"></div>
-          <div class="grid" style="flex:1;margin-top:0">
-            ${this._range("sleep_brightness", t.brightness, s.sleep_brightness, 1, 100, 1, "%")}
-            ${this._range("sleep_kelvin", t.color, s.sleep_kelvin, 2000, 6500, 50, "K")}
+    const sc = rgba(kRgb(s.sleep_kelvin), 0.25 + (0.75 * s.sleep_brightness) / 100);
+    html += this._section(
+      "sleep",
+      t.sleep_card,
+      `<div class="hint" style="margin-bottom:8px">${esc(t.sleep_hint)}</div>
+       <div style="display:flex;gap:16px;align-items:center">
+        <div class="swatch" style="background:${sc}"></div>
+        <div class="grid" style="flex:1;margin-top:0">
+          ${this._range("sleep_brightness", t.brightness, s.sleep_brightness, 1, 100, 1, "%")}
+          ${this._range("sleep_kelvin", t.color, s.sleep_kelvin, 2000, 6500, 50, "K")}
+        </div></div>`,
+      { right: `<span class="sw ${s.sleep ? "on" : ""}" data-sw="sleep"><i></i>${esc(t.sleep)}</span>` },
+    );
+
+    if (this._travel) html += this._travelSection(mode);
+
+    const moreLights = this._isOpen("more-lights");
+    html += this._section(
+      "lights",
+      t.lights,
+      `<div class="lights ${moreLights ? "withcorr" : ""}">
+        <div class="lr h"><span>${esc(t.light)}</span><span class="cc">${esc(t.corr_b)}</span><span class="cc">${esc(t.corr_k)}</span><span></span></div>
+        ${lights.map((l) => this._lightRow(l)).join("")}</div>
+       ${(g.card.paused || []).length > 1 ? `<div class="row2"><button class="btn sm" data-act="resume-all">${esc(t.resume_all)}</button></div>` : ""}`,
+      {
+        sub: tb != null ? `${esc(t.vs_target)}: ${Math.round(tb)} % · ${tk} K` : "",
+        more: `<div class="hint">${esc(t.corr_hint)}</div>`,
+        adv: `<div class="grid">
+            ${this._num("tolerance_brightness", t.tol_b, s.tolerance_brightness, 1, 20, 1, "%")}
+            ${this._num("tolerance_mired", t.tol_m, s.tolerance_mired, 2, 60, 1, "mired")}
+            ${this._num("transition_grace", t.grace, s.transition_grace, 0, 120, 1, "s")}
+            ${isAdmin ? `<label class="f" style="flex-direction:row;align-items:center;gap:8px;margin-top:18px"><input type="checkbox" data-cfg="separate_commands" ${g.config.separate_commands ? "checked" : ""}>${esc(t.separate)}</label>` : ""}
           </div>
-        </div>
-      </div>`;
-    }
-
-    if (this._travel) html += this._travelHtml(mode);
-
-    html += `<div class="card lights">
-      <div class="ct"><h2>${esc(t.lights)}</h2><span class="hint">${
-        tb != null ? `${esc(t.vs_target)}: ${Math.round(tb)} % · ${tk} K` : ""
-      }</span></div>
-      <div class="lr h"><span>${esc(t.light)}</span><span>${esc(t.corr_b)}</span><span>${esc(t.corr_k)}</span><span></span></div>
-      ${lights.map((l) => this._lightRow(l)).join("")}
-      ${(g.card.paused || []).length > 1 ? `<div class="row2"><button class="btn sm" data-act="resume-all">${esc(t.resume_all)}</button></div>` : ""}
-    </div>`;
-
-    if (isAdmin) {
-      html += `<details class="card" data-det="adv" ${this._openAdv ? "open" : ""} style="padding-top:4px"><summary>${esc(t.advanced)}</summary>
-        <div class="grid">
-          <label class="f">${esc(t.interval)} (s)<input type="number" id="cfg-interval" min="15" max="900" step="5" value="${g.config.interval}"></label>
-          <label class="f">${esc(t.transition)} (s)<input type="number" id="cfg-transition" min="0" max="300" step="1" value="${g.config.transition}"></label>
-          <label class="f" style="flex-direction:row;align-items:center;gap:8px;margin-top:18px"><input type="checkbox" id="cfg-separate" ${g.config.separate_commands ? "checked" : ""}>${esc(t.separate)}</label>
-        </div>
-        <div class="row2"><button class="btn" data-act="save-cfg">${esc(t.save_reload)}</button></div>
-      </details>`;
-    }
+          <div class="hint" style="margin-top:6px">${esc(t.tol_hint)}</div>
+          ${isAdmin ? this._membersHtml(g) : ""}`,
+      },
+    );
 
     if (this._globe) cancelAnimationFrame(this._globe._anim);
     if (this._tGlobe) cancelAnimationFrame(this._tGlobe._anim);
     this._wrap.innerHTML = html;
     this._bind(g, lights);
+  }
+
+  _membersHtml(g) {
+    const t = this.t;
+    const mine = new Set(g.card.lights || []);
+    const other = new Map();
+    for (const x of this._data.groups) if (x.id !== g.id) for (const l of x.card.lights || []) other.set(l, x.name);
+    const q = (this._memberFilter || "").toLowerCase();
+    const all = Object.keys(this._hass.states)
+      .filter((id) => id.startsWith("light."))
+      .map((id) => ({ id, name: this._hass.states[id].attributes.friendly_name || id }))
+      .filter((l) => !q || l.id.toLowerCase().includes(q) || l.name.toLowerCase().includes(q))
+      .sort((a, b) => (mine.has(b.id) - mine.has(a.id)) || a.name.localeCompare(b.name));
+    return `<div class="ct" style="margin-top:16px"><h2 style="font-size:14px">${esc(t.group_cfg)}</h2></div>
+      <div class="grid" style="margin-top:4px"><label class="f">${esc(t.group_name)}<input type="text" id="grp-name" value="${esc(g.name)}"></label>
+        <label class="f">${esc(t.find_light)}<input type="text" id="grp-filter" value="${esc(this._memberFilter || "")}" placeholder="light."></label></div>
+      <div class="members">${all
+        .map((l) => {
+          const taken = other.get(l.id);
+          return `<label class="mem ${taken ? "dis" : ""}"><input type="checkbox" data-member="${esc(l.id)}" ${mine.has(l.id) ? "checked" : ""} ${taken ? "disabled" : ""}>
+            <span>${esc(l.name)}<span class="sub"> ${esc(l.id)}${taken ? ` · ${esc(t.in_group)} ${esc(taken)}` : ""}</span></span></label>`;
+        })
+        .join("")}</div>
+      <div class="row2"><button class="btn" data-act="save-group">${esc(t.save_reload)}</button></div>`;
   }
 
   _num(key, label, value, min, max, step, unit) {
@@ -1884,12 +2061,13 @@ class RytmPanel extends HTMLElement {
     const status = !l.on ? `<span class="pill of">${esc(t.light_off)}</span>` : l.paused ? `<span class="pill pa">${esc(t.paused)}</span>` : `<span class="pill ok">${esc(t.steers)}</span>`;
     const hasCorr = l.corr.brightness !== 100 || l.corr.kelvin !== 0;
     const kTxt = `${l.corr.kelvin > 0 ? "+" : l.corr.kelvin < 0 ? "−" : ""}${Math.abs(l.corr.kelvin)} K`;
+    const corrTag = hasCorr ? ` · ${t.corr_short} ${Math.round(l.corr.brightness)} %${l.corr.kelvin ? ` ${kTxt}` : ""}` : "";
     return `<div class="lr" data-light="${esc(l.id)}">
-      <span class="nm"><span class="dot" style="${dot}"></span><span style="min-width:0"><b>${esc(l.name)}</b><div class="sub">${esc(val)}</div></span></span>
-      <span class="sl"><input type="range" data-corr="brightness" min="30" max="150" step="1" value="${l.corr.brightness}"><span class="sub"><span class="mlab">${esc(t.corr_b)} </span><span data-cout="brightness">${Math.round(l.corr.brightness)} %</span></span></span>
-      <span class="sl"><input type="range" data-corr="kelvin" min="-1000" max="1000" step="50" value="${l.corr.kelvin}"><span class="sub"><span class="mlab">${esc(t.corr_k)} </span><span data-cout="kelvin">${kTxt}</span></span></span>
+      <span class="nm"><span class="dot" style="${dot}"></span><span style="min-width:0"><b>${esc(l.name)}</b><div class="sub">${esc(val)}<span class="ctag">${esc(corrTag)}</span></div></span></span>
+      <span class="sl cc"><input type="range" data-corr="brightness" min="30" max="150" step="1" value="${l.corr.brightness}"><span class="sub"><span class="mlab">${esc(t.corr_b)} </span><span data-cout="brightness">${Math.round(l.corr.brightness)} %</span></span></span>
+      <span class="sl cc"><input type="range" data-corr="kelvin" min="-1000" max="1000" step="50" value="${l.corr.kelvin}"><span class="sub"><span class="mlab">${esc(t.corr_k)} </span><span data-cout="kelvin">${kTxt}</span></span></span>
       <span class="acts">${status}
-        ${hasCorr ? `<button class="btn sm" data-act="reset" title="${esc(t.reset)}">↺</button>` : ""}
+        ${hasCorr ? `<button class="btn sm cc" data-act="reset" title="${esc(t.reset)}">↺</button>` : ""}
         ${l.paused ? `<button class="btn sm" data-act="resume">${esc(t.resume)}</button>` : l.on ? `<button class="btn sm" data-act="pause">${esc(t.pause)}</button>` : ""}
       </span>
     </div>`;
@@ -1938,18 +2116,38 @@ class RytmPanel extends HTMLElement {
     const $$ = (sel) => [...this._root.querySelectorAll(sel)];
     const busy = (on) => this._setBusy(on);
     const t = this.t;
+    const visible = (el) => el && el.offsetParent !== null;
 
     $$("[data-tab]").forEach((b) =>
       b.addEventListener("click", () => {
         this._sel = b.dataset.tab;
         this._locPending = null;
         this._globeView = null;
+        this._memberFilter = "";
         try {
           localStorage.setItem("rytm-panel-group", this._sel);
         } catch (_e) {
           /* brak storage */
         }
         this._render();
+      }),
+    );
+    // nagłówki sekcji – zwijanie
+    $$("[data-shead]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const key = `sec-${b.dataset.shead}`;
+        this._setOpen(key, !this._isOpen(key));
+        this._render();
+      }),
+    );
+    // poziomy „Więcej ustawień” i „Zaawansowane”
+    $$("details[data-det]").forEach((d) =>
+      d.addEventListener("toggle", () => {
+        const key = d.dataset.det;
+        if (this._isOpen(key) === d.open) return;
+        this._setOpen(key, d.open);
+        if (key === "more-lights") this._root.querySelector(".lights")?.classList.toggle("withcorr", d.open);
+        if (d.querySelector("canvas") && d.open) this._render();
       }),
     );
     $$("[data-sw]").forEach((el) =>
@@ -1971,12 +2169,19 @@ class RytmPanel extends HTMLElement {
         if (inp.value !== "") this._update({ [key]: v });
       });
     });
-    $$("details[data-det]").forEach((d) =>
-      d.addEventListener("toggle", () => {
-        if (d.dataset.det === "exact") this._openExact = d.open;
-        else this._openAdv = d.open;
-      }),
-    );
+    $$("[data-cfg]").forEach((inp) => {
+      inp.addEventListener("focus", () => busy(true));
+      inp.addEventListener("blur", () => busy(false));
+      inp.addEventListener("change", async () => {
+        const key = inp.dataset.cfg;
+        const v = inp.type === "checkbox" ? inp.checked : Number(inp.value);
+        const res = await this._ws({ type: "rytm/config", group_id: g.id, [key]: v });
+        if (res) {
+          this._toast(t.saved);
+          setTimeout(() => this._fetch(), 1500);
+        }
+      });
+    });
     $$("[data-rng]").forEach((inp) => {
       const out = $(`[data-out="${inp.dataset.rng}"]`);
       holdWhileDragging(inp, busy);
@@ -2010,33 +2215,55 @@ class RytmPanel extends HTMLElement {
       );
     });
     $('[data-act="resume-all"]')?.addEventListener("click", () => this._ws({ type: "rytm/resume", group_id: g.id }));
-    $('[data-act="save-cfg"]')?.addEventListener("click", async () => {
-      const res = await this._ws({
-        type: "rytm/config",
-        group_id: g.id,
-        interval: Number($("#cfg-interval").value),
-        transition: Number($("#cfg-transition").value),
-        separate_commands: $("#cfg-separate").checked,
-      });
-      if (res) {
-        this._toast(t.saved);
-        setTimeout(() => this._fetch(), 1500);
-      }
-    });
 
-    // widgety
+    // skład grupy (zaawansowane)
+    const filter = $("#grp-filter");
+    if (filter) {
+      filter.addEventListener("focus", () => busy(true));
+      filter.addEventListener("blur", () => busy(false));
+      filter.addEventListener("input", () => {
+        clearTimeout(this._filterT);
+        this._filterT = setTimeout(() => {
+          this._memberFilter = filter.value;
+          const pos = filter.selectionStart;
+          this._setBusy(false);
+          this._render();
+          const f2 = this._root.querySelector("#grp-filter");
+          f2?.focus();
+          f2?.setSelectionRange(pos, pos);
+        }, 300);
+      });
+      const nameIn = $("#grp-name");
+      nameIn.addEventListener("focus", () => busy(true));
+      nameIn.addEventListener("blur", () => busy(false));
+      $('[data-act="save-group"]').addEventListener("click", async () => {
+        const chosen = new Set(g.card.lights || []);
+        $$("[data-member]").forEach((cb) => (cb.checked ? chosen.add(cb.dataset.member) : chosen.delete(cb.dataset.member)));
+        if (!chosen.size) {
+          this._toast(t.need_light);
+          return;
+        }
+        const res = await this._ws({ type: "rytm/config", group_id: g.id, name: nameIn.value.trim() || g.name, lights: [...chosen] });
+        if (res) {
+          this._toast(t.saved);
+          setTimeout(() => this._fetch(), 1500);
+        }
+      });
+    }
+
+    // widgety (tylko w otwartych sekcjach)
     this._widgets = [];
     const commit = (ch) => this._update(ch);
     const curve = $("#curve");
-    if (curve) this._widgets.push(new CurveEditor(curve, { group: g, tz: this._data.time_zone, t, onCommit: commit, busy }));
+    if (visible(curve)) this._widgets.push(new CurveEditor(curve, { group: g, tz: this._data.time_zone, t, onCommit: commit, busy }));
     const kbar = $("#kbar");
-    if (kbar) this._widgets.push(new KelvinBar(kbar, { lo: g.settings.kelvin_min, hi: g.settings.kelvin_max, onCommit: commit, busy, t }));
+    if (visible(kbar)) this._widgets.push(new KelvinBar(kbar, { lo: g.settings.kelvin_min, hi: g.settings.kelvin_max, onCommit: commit, busy, t }));
     const pad = $("#pad");
-    if (pad)
+    if (visible(pad))
       this._widgets.push(
         new ManualPad(pad, { b: g.settings.manual_brightness, k: g.settings.manual_kelvin, lights: lights.filter((l) => l.on), onCommit: commit, busy, t }),
       );
-    if ($("#globe")) this._bindLocation(g);
+    if (visible($("#globe"))) this._bindLocation(g);
     if ($("#tz-card")) this._bindTravel();
   }
 
@@ -2230,7 +2457,7 @@ class RytmPanel extends HTMLElement {
     else this._render();
   }
 
-  _travelHtml(mode) {
+  _travelSection(mode) {
     const t = this.t;
     const tv = this._travelPreview || this._travel;
     const isPreview = !!this._travelPreview;
@@ -2242,6 +2469,7 @@ class RytmPanel extends HTMLElement {
     const stageTxt = t[`st_${stage}`] + (st.day ? ` · ${t.day_of} ${st.day} ${t.of} ${st.days}` : "");
     const pillCls = { preparing: "ok", readapting: "ok", stay: "pa" }[stage] || "of";
     const tgt = p.target;
+    const targetSun = p.shift_mode === "target_sun";
     const diff = sch ? sch.diff_hours : null;
     const dep = sch ? new Date(sch.departure).getTime() : null;
     const fmtDate = (ms) => (ms ? `${ddmm(ms, tz)} ${hmInTz(new Date(ms).toISOString(), tz)}` : "–");
@@ -2253,49 +2481,83 @@ class RytmPanel extends HTMLElement {
       .filter((n) => n !== "send_message" && n !== "persistent_notification")
       .map((n) => `notify.${n}`);
     const kv = (label, main, sub) => `<div class="kvi"><span class="hint">${esc(label)}</span><b>${main}</b><span class="hint">${sub || ""}</span></div>`;
-    const preTxt = sch ? `${fmtShift(sch.pre_shift)} ${t.of} ${fmtShift(sch.full_shift)}` : "–";
-    const preSub = sch ? (sch.capped ? `<span style="color:#c77700">${esc(t.capped)}</span>` : esc(t.rest_after)) : "";
+    const frac = sch && sch.full_shift ? sch.pre_shift / sch.full_shift : 0;
+    let preTxt = "–";
+    if (sch) {
+      preTxt = targetSun && sch.full_rise != null
+        ? `${t.rise_s} ${fmtShift(sch.full_rise * frac)} · ${t.set_s} ${fmtShift(sch.full_set * frac)}`
+        : `${fmtShift(sch.pre_shift)} ${t.of} ${fmtShift(sch.full_shift)}`;
+    }
+    const preSub = sch ? (sch.capped ? `<span style="color:#c77700">${esc(t.capped)}</span>` : `${Math.round(frac * 100)} % · ${esc(t.rest_after)}`) : "";
     const startTxt = sch ? ddmm(new Date(sch.start).getTime(), tz) : "–";
     const retTxt = sch && sch.return ? ddmm(new Date(sch.return).getTime() + 1, tz) : t.no_return;
+    let tgtSub = "";
+    if (tgt) {
+      tgtSub = `${esc(tgt.time_zone || "≈")}${diff != null ? ` · ${diff >= 0 ? "+" : "−"}${Math.abs(diff)} h ${esc(t.diff_txt)}` : ""}`;
+      if (sch && sch.full_rise != null && targetSun)
+        tgtSub += `<br>${esc(t.sun_there)}: ${esc(t.rise_s)} ${esc(fmtShift(sch.full_rise))}, ${esc(t.set_s)} ${esc(fmtShift(sch.full_set))}`;
+    }
+
+    // tabela dni
     const today = dateInTz(Date.now(), tz);
-    // kolejne dni o tym samym etapie i tych samych godzinach zwijamy w jeden zakres
     const groupsD = [];
     for (const d of tv.days || []) {
-      const key = `${d.stage}|${d.shift}|${hmInTz(d.rise_start, tz)}|${hmInTz(d.fall_end, tz)}`;
+      const key = `${d.stage}|${d.shift_rise}|${d.shift_set}|${hmInTz(d.rise_start, tz)}|${hmInTz(d.fall_end, tz)}`;
       const last = groupsD[groupsD.length - 1];
       if (last && last.key === key && d.date !== today && last.to !== today) last.to = d.date;
       else groupsD.push({ key, from: d.date, to: d.date, d });
     }
     const dlabel = (iso) => ddmm(new Date(`${iso}T12:00:00Z`).getTime(), "UTC");
-    const homeLbl = this._data.time_zone === "Europe/Warsaw" ? t.pl_short : t.home_short;
-    const localLbl = p.target ? `${t.local_short} (${p.target.name})` : t.local_short;
-    const lt = p.target ? p.target.time_zone : null;
-    const lOff = p.target ? Math.round(p.target.longitude / 15) : 0;
+    const homeLbl = tz === "Europe/Warsaw" ? t.pl_short : t.home_short;
+    const localLbl = tgt ? `${t.local_short} (${tgt.name})` : t.local_short;
+    const lt = tgt ? tgt.time_zone : null;
+    const lOff = tgt ? Math.round(tgt.longitude / 15) : 0;
     const loc = (iso) => fmtInTz(iso, lt, lOff) || "–";
+    const star = (on) => (on ? '<sup title="limit">*</sup>' : "");
+    const dag = (on) => (on ? '<sup title="bezpiecznik">†</sup>' : "");
+    let anyLimit = false;
+    let anyGuard = false;
     const rows = groupsD
-      .map(({ from, to, d }) => `<tr class="${from === today ? "e" : ""}"><td>${esc(dlabel(from))}${to !== from ? `–${esc(dlabel(to))}` : ""}${from === today ? ` · ${esc(t.today)}` : ""}</td>
-        <td>${esc(t[`st_${d.stage}`] || d.stage)}</td><td>${esc(fmtShift(d.shift))}</td>
-        <td>${hmInTz(d.rise_start, tz)}–${hmInTz(d.rise_end, tz)}</td><td class="loc-c">${loc(d.rise_start)}–${loc(d.rise_end)}</td>
-        <td>${hmInTz(d.fall_start, tz)}–${hmInTz(d.fall_end, tz)}</td><td class="loc-c">${loc(d.fall_start)}–${loc(d.fall_end)}</td></tr>`)
+      .map(({ from, to, d }) => {
+        anyLimit ||= d.limited_rise || d.limited_set;
+        anyGuard ||= d.guarded;
+        return `<tr class="${from === today ? "e" : ""}"><td>${esc(dlabel(from))}${to !== from ? `–${esc(dlabel(to))}` : ""}${from === today ? ` · ${esc(t.today)}` : ""}</td>
+        <td>${esc(t[`st_${d.stage}`] || d.stage)}</td>
+        <td class="sun-c">${hmInTz(d.natural_rise, tz)} / ${hmInTz(d.natural_set, tz)}</td>
+        <td>${esc(fmtShift(d.shift_rise ?? d.shift))}</td><td>${esc(fmtShift(d.shift_set ?? d.shift))}</td>
+        <td>${hmInTz(d.rise_start, tz)}–${hmInTz(d.rise_end, tz)}${star(d.limited_rise)}${dag(d.guarded)}</td><td class="loc-c">${loc(d.rise_start)}–${loc(d.rise_end)}</td>
+        <td>${hmInTz(d.fall_start, tz)}–${hmInTz(d.fall_end, tz)}${star(d.limited_set)}${dag(d.guarded)}</td><td class="loc-c">${loc(d.fall_start)}–${loc(d.fall_end)}</td></tr>`;
+      })
       .join("");
-    return `<div class="card" id="tz-card">
-      <div class="ct"><h2>${esc(t.tz_title)}</h2>
-        <span style="display:flex;gap:10px;align-items:center"><span class="pill ${pillCls}">${esc(stageTxt)}</span>
-        <span class="sw ${p.active ? "on" : ""}" data-tsw="active"><i></i>${esc(t.tz_active)}</span></span></div>
-      ${mode === "sun_home" || mode === "sun_zone" ? "" : `<div class="hint" style="margin-bottom:8px">${esc(t.tz_only_sun)}</div>`}
+    const lim = tv.settings || {};
+    const notes = [];
+    if (anyLimit)
+      notes.push(
+        `* ${t.note_limit.replace("{r}", String(lim.latest_sunrise || "").slice(0, 5)).replace("{s}", String(lim.earliest_sunset || "").slice(0, 5))} ${p.shift_limits === false ? t.note_limit_home : t.note_limit_shift}`,
+      );
+    if (anyGuard) notes.push(`† ${t.note_guard.replace("{e}", String(p.earliest_light).slice(0, 5)).replace("{l}", String(p.latest_dim).slice(0, 5))}`);
+    const table = rows
+      ? `<div class="ct" style="margin-top:14px"><h2 style="font-size:14px">${esc(t.days_table)}</h2><span class="hint">${tv.reference_group ? `${esc(t.ref_group)} ${esc(tv.reference_group)}` : ""}</span></div>
+        <div style="overflow-x:auto"><table class="tt" style="min-width:820px">
+          <tr><th rowspan="2">${esc(t.col_day)}</th><th rowspan="2">${esc(t.col_stage)}</th><th rowspan="2" class="sun-c">${esc(t.col_sun)}</th>
+            <th colspan="2" style="text-align:center">${esc(t.col_shift)}</th>
+            <th colspan="2" style="text-align:center">${esc(t.col_up)}</th><th colspan="2" style="text-align:center">${esc(t.col_down)}</th></tr>
+          <tr><th>${esc(t.rise_s)}</th><th>${esc(t.set_s)}</th><th>${esc(homeLbl)}</th><th class="loc-c">${esc(localLbl)}</th><th>${esc(homeLbl)}</th><th class="loc-c">${esc(localLbl)}</th></tr>
+          ${rows}</table></div>
+        ${notes.map((n) => `<div class="hint" style="margin-top:6px">${esc(n)}</div>`).join("")}`
+      : "";
+
+    const top = `${mode === "sun_home" || mode === "sun_zone" ? "" : `<div class="hint" style="margin-bottom:8px">${esc(t.tz_only_sun)}</div>`}
       <div class="kvg">
-        ${kv(t.target, tgt ? `${esc(tgt.name)}${isPreview ? ` <span class="hint">(${esc(t.preview_badge.split(" – ")[0])})</span>` : ""}` : esc(t.no_target), tgt ? `${esc(tgt.time_zone || "≈")}${diff != null ? ` · ${diff >= 0 ? "+" : "−"}${Math.abs(diff)} h ${esc(t.diff_txt)}` : ""}` : "")}
+        ${kv(t.target, tgt ? `${esc(tgt.name)}${isPreview ? ` <span class="hint">(${esc(t.preview_badge.split(" – ")[0])})</span>` : ""}` : esc(t.no_target), tgtSub)}
         ${kv(t.departure, esc(fmtDate(dep)), sch ? `${esc(t.prep_from)} ${esc(startTxt)}` : "")}
         ${kv(t.before_dep, esc(preTxt), preSub)}
         ${kv(t.ret, esc(retTxt), sch && sch.return ? `${esc(t.readapt)} ${p.readapt_days} ${esc(t.days_w)}` : "")}
       </div>
-
-      <details data-det="tzt" ${this._openTzTarget || !tgt ? "open" : ""}><summary>${esc(t.tz_target)}</summary>
+      <details class="lvl" data-det="tzt" ${this._isOpen("tzt") || !tgt ? "open" : ""}><summary>${esc(t.tz_target)}</summary>
         <div class="loc" style="margin-top:10px">
           <div class="gl"><canvas id="tz-globe" style="cursor:grab;margin:0 auto"></canvas>
-            <div class="chips">${this._data.zones
-              .map((z) => `<button class="chip" data-tzone="${esc(z.entity_id)}">${esc(z.name)}</button>`)
-              .join("")}</div></div>
+            <div class="chips">${this._data.zones.map((z) => `<button class="chip" data-tzone="${esc(z.entity_id)}">${esc(z.name)}</button>`).join("")}</div></div>
           <div class="info">
             <div class="hint">${esc(t.tz_target_hint)}</div>
             <div class="cin"><input type="text" id="tz-coords" placeholder="${esc(t.coords_ph)}" autocomplete="off"><button class="btn" data-tact="go">${esc(t.go)}</button></div>
@@ -2305,52 +2567,53 @@ class RytmPanel extends HTMLElement {
           </div>
         </div>
       </details>
-
       <div class="grid" style="margin-top:14px">
         <label class="f">${esc(t.dep_at)}<input type="datetime-local" data-tset="departure" value="${esc(p.departure || "")}"></label>
-        <label class="f">${esc(t.start_at)}<input type="date" data-tset="start" value="${esc(p.start || "")}"></label>
         <label class="f">${esc(t.ret_at)}<span style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="tz-has-ret" ${p.return_date ? "checked" : ""}>
           <input type="date" data-tset="return_date" value="${esc(p.return_date || "")}" ${p.return_date ? "" : "disabled"} style="flex:1"></span></label>
-        <label class="f">${esc(t.readapt_days)}<input type="number" data-tset="readapt_days" min="1" max="21" step="1" value="${p.readapt_days}"></label>
       </div>
       <label class="f sl" style="margin-top:12px">${esc(t.pre_part)}: <b data-tout="pre">${Math.round(p.pre_fraction * 100)} %${sch ? ` · ${esc(fmtShift(sch.full_shift * p.pre_fraction))}` : ""}</b>
         <input type="range" data-trng="pre_fraction" min="0" max="100" step="5" value="${Math.round(p.pre_fraction * 100)}"></label>
-
       <div class="ct" style="margin-top:16px"><h2 style="font-size:14px">${esc(t.plan_chart)}</h2><span class="hint">${sch && !isPreview ? esc(t.plan_hint) : ""}</span></div>
       ${sch ? `<div class="cw"><canvas id="tz-timeline"></canvas></div>` : `<div class="hint" style="padding:18px 12px;border:1px dashed var(--divider-color);border-radius:8px;text-align:center">${esc(t.no_chart)}</div>`}
+      <div class="row2"><button class="btn" data-tact="normal-today">${esc(t.normal_today)}</button><button class="btn" data-tact="end">${esc(t.end_plan)}</button></div>`;
+
+    const more = `<div class="grid" style="margin-top:0">
+        <label class="f">${esc(t.start_at)}<input type="date" data-tset="start" value="${esc(p.start || "")}"></label>
+        <label class="f">${esc(t.readapt_days)}<input type="number" data-tset="readapt_days" min="1" max="21" step="1" value="${p.readapt_days}"></label>
+      </div>
       <div class="row2">
         ${seg("profile", p.profile, [["linear", t.p_linear], ["smooth", t.p_smooth], ["accelerating", t.p_accelerating], ["direction", t.p_direction]])}
         ${seg("shift_mode", p.shift_mode, [["home_curve", t.m_home], ["target_sun", t.m_target]])}
         ${seg("direction", p.direction, [["auto", t.d_auto], ["earlier", t.d_earlier], ["later", t.d_later]])}
       </div>
-      <div class="hint" style="margin-top:8px">${esc(t[`pd_${p.profile}`] || "")}</div>
+      <div class="hint" style="margin-top:8px">${esc(t[`pd_${p.profile}`] || "")} ${esc(targetSun ? t.md_target : t.md_home)}</div>
       <label class="f sl" style="margin-top:10px;max-width:360px">${esc(t.max_step)}: <b data-tout="step">${p.max_step} h</b>
         <input type="range" data-trng="max_step" min="0.25" max="4" step="0.25" value="${p.max_step}"></label>
+      ${table}`;
 
-      ${rows ? `<div class="ct" style="margin-top:16px"><h2 style="font-size:14px">${esc(t.days_table)}</h2><span class="hint">${tv.reference_group ? `${esc(t.ref_group)} ${esc(tv.reference_group)}` : ""}</span></div>
-        <div style="overflow-x:auto"><table class="tt" style="min-width:640px">
-          <tr><th rowspan="2">${esc(t.col_day)}</th><th rowspan="2">${esc(t.col_stage)}</th><th rowspan="2">${esc(t.col_shift)}</th>
-            <th colspan="2" style="text-align:center">${esc(t.col_up)}</th><th colspan="2" style="text-align:center">${esc(t.col_down)}</th></tr>
-          <tr><th>${esc(homeLbl)}</th><th class="loc-c">${esc(localLbl)}</th><th>${esc(homeLbl)}</th><th class="loc-c">${esc(localLbl)}</th></tr>
-          ${rows}</table></div>` : ""}
+    const adv = `<div class="grid" style="margin-top:0">
+        <label class="f">${esc(t.earliest_light)}<input type="time" data-tset="earliest_light" step="300" value="${String(p.earliest_light).slice(0, 5)}"></label>
+        <label class="f">${esc(t.latest_dim)}<input type="time" data-tset="latest_dim" step="300" value="${String(p.latest_dim).slice(0, 5)}"></label>
+        <label class="f">${esc(t.during_stay)}<select data-tset="during_stay">${[["normal", t.stay_normal], ["hold", t.stay_hold], ["off", t.stay_off]]
+          .map(([v, l]) => `<option value="${v}" ${p.during_stay === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>
+        <label class="f">${esc(t.notify)}<select data-tset="notify"><option value="">${esc(t.notify_none)}</option>${notifyOpts
+          .map((n) => `<option value="${esc(n)}" ${p.notify === n ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
+        <label class="f">${esc(t.notify_time)}<input type="time" data-tset="notify_time" step="300" value="${String(p.notify_time).slice(0, 5)}"></label>
+      </div>
+      <label class="sw-c" style="margin-top:12px"><input type="checkbox" id="tz-shift-limits" ${p.shift_limits === false ? "" : "checked"}> ${esc(t.shift_limits)}</label>
+      <div class="hint">${esc(t.shift_limits_hint)}</div>
+      <div class="hint" style="margin-top:12px">${esc(t.groups_in)}</div>
+      <div class="row2" style="margin-top:6px">${this._data.groups
+        .map((g) => `<label class="sw-c"><input type="checkbox" data-tgroup="${esc(g.id)}" ${!p.groups.length || p.groups.includes(g.id) ? "checked" : ""}> ${esc(g.name)}</label>`)
+        .join("")}</div>`;
 
-      <details data-det="tzl" ${this._openTzLimits ? "open" : ""}><summary>${esc(t.limits)}</summary>
-        <div class="grid">
-          <label class="f">${esc(t.earliest_light)}<input type="time" data-tset="earliest_light" step="300" value="${String(p.earliest_light).slice(0, 5)}"></label>
-          <label class="f">${esc(t.latest_dim)}<input type="time" data-tset="latest_dim" step="300" value="${String(p.latest_dim).slice(0, 5)}"></label>
-          <label class="f">${esc(t.during_stay)}<select data-tset="during_stay">${[["normal", t.stay_normal], ["hold", t.stay_hold], ["off", t.stay_off]]
-            .map(([v, l]) => `<option value="${v}" ${p.during_stay === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>
-          <label class="f">${esc(t.notify)}<select data-tset="notify"><option value="">${esc(t.notify_none)}</option>${notifyOpts
-            .map((n) => `<option value="${esc(n)}" ${p.notify === n ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
-          <label class="f">${esc(t.notify_time)}<input type="time" data-tset="notify_time" step="300" value="${String(p.notify_time).slice(0, 5)}"></label>
-        </div>
-        <div class="hint" style="margin-top:12px">${esc(t.groups_in)}</div>
-        <div class="row2" style="margin-top:6px">${this._data.groups
-          .map((g) => `<label class="sw-c"><input type="checkbox" data-tgroup="${esc(g.id)}" ${!p.groups.length || p.groups.includes(g.id) ? "checked" : ""}> ${esc(g.name)}</label>`)
-          .join("")}</div>
-      </details>
-      <div class="row2"><button class="btn" data-tact="normal-today">${esc(t.normal_today)}</button><button class="btn" data-tact="end">${esc(t.end_plan)}</button></div>
-    </div>`;
+    return this._section("travel", t.tz_title, `<div id="tz-card">${top}</div>`, {
+      more,
+      adv,
+      right: `<span style="display:flex;gap:10px;align-items:center"><span class="pill ${pillCls}">${esc(stageTxt)}</span>
+        <span class="sw ${p.active ? "on" : ""}" data-tsw="active"><i></i>${esc(t.tz_active)}</span></span>`,
+    });
   }
 
   _bindTravel() {
@@ -2402,12 +2665,7 @@ class RytmPanel extends HTMLElement {
         this._travelSet({ [key]: key === "pre_fraction" ? Number(inp.value) / 100 : Number(inp.value) }),
       );
     });
-    $$("details[data-det]").forEach((d) =>
-      d.addEventListener("toggle", () => {
-        if (d.dataset.det === "tzt") this._openTzTarget = d.open;
-        if (d.dataset.det === "tzl") this._openTzLimits = d.open;
-      }),
-    );
+    $("#tz-shift-limits")?.addEventListener("change", (e) => this._travelSet({ shift_limits: e.target.checked }));
     $$("[data-tgroup]").forEach((cb) =>
       cb.addEventListener("change", () => {
         const all = this._data.groups.map((g) => g.id);
@@ -2421,15 +2679,12 @@ class RytmPanel extends HTMLElement {
     // oś planu
     const tl = $("#tz-timeline");
     const tvx = this._travelPreview || tv;
-    if (tl && tvx.days?.length && tvx.schedule)
+    if (tl && tl.offsetParent !== null && tvx.days?.length && tvx.schedule)
       this._widgets.push(new TravelTimeline(tl, { data: tvx, tz, t, onCommit: (ch) => this._travelSet(ch), busy, preview: !!this._travelPreview }));
 
     // globus celu
     const gc = $("#tz-globe");
-    if (!gc || !gc.closest("details").open) {
-      gc?.closest("details").addEventListener("toggle", () => this._render(), { once: true });
-      return;
-    }
+    if (!gc || gc.offsetParent === null) return;
     if (!this._tView) {
       const tg = p.target || this._data.home;
       this._tView = { lat: tg.latitude, lon: tg.longitude, scale: 1 };
@@ -2513,7 +2768,7 @@ class RytmPanel extends HTMLElement {
       };
       this._tPending = null;
       this._travelPreview = null;
-      this._openTzTarget = false;
+      this._setOpen("tzt", false);
       this._travelSet({ target });
     });
   }

@@ -136,3 +136,32 @@ async def test_timezone_lookup_fallback(hass):
         side_effect=Exception("brak koła dla tej architektury"),
     ):
         assert await _timezone_at(hass, 54.35, 18.65) is None
+
+
+async def test_config_name_lights_and_clash(hass, hass_ws_client, hass_storage):
+    entry, _, ws = await _client(hass, hass_ws_client, hass_storage)
+    hass.states.async_set("light.nowa", "off")
+    await ws.send_json({"id": 1, "type": "rytm/config", "group_id": SUB_ID, "name": "Pokój", "lights": [L1, "light.nowa"]})
+    assert (await ws.receive_json())["success"]
+    await hass.async_block_till_done()
+    sub = entry.subentries[SUB_ID]
+    assert sub.title == "Pokój" and sub.data["lights"] == [L1, "light.nowa"]
+    assert entry.runtime_data.groups[SUB_ID].lights == [L1, "light.nowa"]
+
+    await ws.send_json({"id": 2, "type": "rytm/config", "group_id": SUB_ID, "lights": ["switch.x"]})
+    assert not (await ws.receive_json())["success"]
+
+
+async def test_fine_tuning_settings(hass, hass_ws_client, hass_storage):
+    entry, _, ws = await _client(hass, hass_ws_client, hass_storage)
+    controller = entry.runtime_data.groups[SUB_ID]
+    await ws.send_json({
+        "id": 1, "type": "rytm/update", "group_id": SUB_ID,
+        "settings": {"tolerance_brightness": 8, "tolerance_mired": 25, "transition_grace": 30, "quick_transition": 5, "on_transition": 1},
+    })
+    res = await ws.receive_json()
+    assert res["success"], res
+    assert controller.quick_transition == 5
+    assert res["result"]["settings"]["tolerance_mired"] == 25
+    await ws.send_json({"id": 2, "type": "rytm/update", "group_id": SUB_ID, "settings": {"tolerance_brightness": 99}})
+    assert not (await ws.receive_json())["success"]

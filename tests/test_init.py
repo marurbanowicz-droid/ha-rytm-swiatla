@@ -297,3 +297,19 @@ async def test_panel_registered(hass):
     assert kwargs["frontend_url_path"] == "rytm"
     assert kwargs["webcomponent_name"] == "rytm-panel"
     assert kwargs["module_url"].startswith("/rytm_static/rytm-panel.js?v=")
+
+
+async def test_brightness_tolerance_setting(hass, hass_storage):
+    light_on(hass, L1, brightness=255)
+    light_off(hass, L2)
+    entry, _ = await setup(hass, hass_storage)
+    controller = entry.runtime_data.groups[SUB_ID]
+    controller.clock = lambda: 10_000.0  # po przejściu – liczy się tylko cel (128)
+    controller.async_set_setting("tolerance_brightness", 20)  # ±51 w skali 0–255
+    light_on(hass, L1, brightness=160, kelvin=2202, context=Context())
+    await hass.async_block_till_done()
+    assert not controller.paused
+    controller.async_set_setting("tolerance_brightness", 3)
+    light_on(hass, L1, brightness=161, kelvin=2202, context=Context())
+    await hass.async_block_till_done()
+    assert L1 in controller.paused

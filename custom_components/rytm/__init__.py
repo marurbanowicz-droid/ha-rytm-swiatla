@@ -224,7 +224,7 @@ def _register_services(hass: HomeAssistant) -> None:
     async def apply(call: ServiceCall) -> None:
         for controller, lights in _resolve(hass, call.data[ATTR_ENTITY_ID]).items():
             await controller.async_apply(
-                transition=2, lights=lights, force=True
+                transition=controller.quick_transition, lights=lights, force=True
             )
 
     async def set_manual(call: ServiceCall) -> None:

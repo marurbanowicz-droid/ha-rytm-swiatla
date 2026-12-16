@@ -28,6 +28,7 @@ from .const import (
     SERVICE_SET_MANUAL,
     SUBENTRY_GROUP,
 )
+from . import websocket
 from .controller import GroupController
 from .storage import RytmStore
 
@@ -47,6 +48,8 @@ _LOGGER = logging.getLogger(__name__)
 FRONTEND_URL = "/rytm_static"
 FRONTEND_DIR = Path(__file__).parent / "frontend"
 FRONTEND_FILE = "rytm-cards.js"
+PANEL_FILE = "rytm-panel.js"
+PANEL_URL_PATH = "rytm"
 
 
 @dataclass
@@ -63,6 +66,7 @@ type RytmConfigEntry = ConfigEntry[RytmData]
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Zarejestruj usługi integracji i karty Lovelace."""
     _register_services(hass)
+    websocket.async_register(hass)
     await _async_register_frontend(hass)
     return True
 
@@ -92,6 +96,25 @@ async def _async_register_frontend(hass: HomeAssistant) -> None:
     except RuntimeError:
         _LOGGER.debug("Ścieżka %s już zarejestrowana", FRONTEND_URL)
     add_extra_js_url(hass, f"{FRONTEND_URL}/{FRONTEND_FILE}?v={digest}")
+
+    # Panel sterowania w pasku bocznym
+    from homeassistant.components import panel_custom  # noqa: PLC0415
+
+    panel_digest = await hass.async_add_executor_job(
+        _file_hash, FRONTEND_DIR / PANEL_FILE
+    )
+    try:
+        await panel_custom.async_register_panel(
+            hass,
+            frontend_url_path=PANEL_URL_PATH,
+            webcomponent_name="rytm-panel",
+            sidebar_title="Rytm światła",
+            sidebar_icon="mdi:sun-clock",
+            module_url=f"{FRONTEND_URL}/{PANEL_FILE}?v={panel_digest}",
+            require_admin=False,
+        )
+    except ValueError:
+        _LOGGER.debug("Panel %s już zarejestrowany", PANEL_URL_PATH)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: RytmConfigEntry) -> bool:

@@ -364,23 +364,34 @@ class GroupController:
                 get_astral_event_date(self.hass, SUN_EVENT_SUNRISE, day),
                 get_astral_event_date(self.hass, SUN_EVENT_SUNSET, day),
             )
-        tz = dt_util.get_default_time_zone()
-        observer = Observer(latitude=lat, longitude=lon)
-        try:
-            rise = astral_sunrise(observer, date=day, tzinfo=tz)
-        except ValueError:
-            rise = None
-        try:
-            fall = astral_sunset(observer, date=day, tzinfo=tz)
-        except ValueError:
-            fall = None
-        if rise is not None and fall is not None and fall <= rise:
-            # strefa daleko na wschód/zachód: zachód „tego” dnia wypada po północy
-            try:
-                fall = astral_sunset(observer, date=day + timedelta(days=1), tzinfo=tz)
-            except ValueError:
-                fall = None
-        return rise, fall
+        return astral_events(day, lat, lon)
+
+    def window_for(
+        self, day: date, sunrise: datetime | None, sunset: datetime | None
+    ) -> curve.SunWindow:
+        """Okna przejść dla podanych zdarzeń słońca i bieżących ustawień grupy."""
+        s = self.settings
+        return curve.effective_window(
+            day=day,
+            tz=dt_util.get_default_time_zone(),
+            sunrise=sunrise,
+            sunset=sunset,
+            sunrise_offset_min=float(s[S_SUNRISE_OFFSET]),
+            sunset_offset_min=float(s[S_SUNSET_OFFSET]),
+            latest_sunrise=_parse_time(s[S_LATEST_SUNRISE]),
+            earliest_sunset=_parse_time(s[S_EARLIEST_SUNSET]),
+            rise_min=float(s[S_RISE_MINUTES]),
+            fall_min=float(s[S_FALL_MINUTES]),
+        )
+
+    def natural_events(
+        self, now: datetime | None = None
+    ) -> tuple[datetime | None, datetime | None]:
+        """Naturalny wschód/zachód (przed offsetem i limitami) dla bieżącej lokalizacji."""
+        now = now or dt_util.now()
+        lat, lon, _zone = self.location()
+        return self._sun_events(dt_util.as_local(now).date(), lat, lon)
+
 
     # --------------------------------------------------------------- krzywa
     def window(self, now: datetime | None = None) -> curve.SunWindow:
@@ -393,18 +404,7 @@ class GroupController:
         if self._window_cache and self._window_cache[0] == key:
             return self._window_cache[1]
         sunrise, sunset = self._sun_events(day, lat, lon)
-        window = curve.effective_window(
-            day=day,
-            tz=dt_util.get_default_time_zone(),
-            sunrise=sunrise,
-            sunset=sunset,
-            sunrise_offset_min=float(s[S_SUNRISE_OFFSET]),
-            sunset_offset_min=float(s[S_SUNSET_OFFSET]),
-            latest_sunrise=_parse_time(s[S_LATEST_SUNRISE]),
-            earliest_sunset=_parse_time(s[S_EARLIEST_SUNSET]),
-            rise_min=float(s[S_RISE_MINUTES]),
-            fall_min=float(s[S_FALL_MINUTES]),
-        )
+        window = self.window_for(day, sunrise, sunset)
         self._window_cache = (key, window)
         return window
 
@@ -766,3 +766,30 @@ class GroupController:
             grace=TRANSITION_GRACE,
         ):
             self.async_pause([entity_id])
+
+
+def astral_events(
+    day: date, lat: float, lon: float
+) -> tuple[datetime | None, datetime | None]:
+    """Wschód i zachód w podanym miejscu jako chwile w czasie (strefa HA).
+
+    Wynik jest chwilą w czasie, więc zachód o 21:00 czasu polskiego
+    w innej strefie oznacza zachód o 21:00 tutaj.
+    """
+    tz = dt_util.get_default_time_zone()
+    observer = Observer(latitude=lat, longitude=lon)
+    try:
+        rise = astral_sunrise(observer, date=day, tzinfo=tz)
+    except ValueError:
+        rise = None
+    try:
+        fall = astral_sunset(observer, date=day, tzinfo=tz)
+    except ValueError:
+        fall = None
+    if rise is not None and fall is not None and fall <= rise:
+        # strefa daleko na wschód/zachód: zachód „tego” dnia wypada po północy
+        try:
+            fall = astral_sunset(observer, date=day + timedelta(days=1), tzinfo=tz)
+        except ValueError:
+            fall = None
+    return rise, fall

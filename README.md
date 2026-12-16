@@ -74,7 +74,7 @@ data:
 ```
 
 Ustawienie 100 % i 0 K usuwa korektę. Encja Rytmu jako cel (np. `select.salon_tryb`) ustawia korektę
-wszystkim światłom grupy. Korekty będzie też można ustawiać w panelu sterowania (kolejny PR).
+wszystkim światłom grupy. Korekty ustawisz też suwakami w panelu sterowania.
 
 ## Encje (na grupę)
 
@@ -93,7 +93,32 @@ przyciski Zastosuj i Wznów.
 | `rytm.pause` | Wstrzymaj grupę lub wybrane światła. |
 | `rytm.resume` | Wznów grupę lub wybrane światła. |
 
-## Panel
+## Panel sterowania
+
+Po instalacji w pasku bocznym pojawia się **Rytm światła**: pełny panel do sterowania grupami, bez wpisywania liczb.
+
+- **Nagłówek**: zakładki grup, przełączniki Rytm i Sen, tryb jako przyciski.
+- **Krzywa doby** (tryby Słońce). Uchwyty przeciągasz myszą albo palcem:
+  - kółka na osi czasu zmieniają czas narastania i opadania,
+  - uchwyty „↔” u góry przesuwają wschód i zachód (offset),
+  - trójkąty pod osią to limity: najpóźniejszy wschód i najwcześniejszy zachód,
+  - prostokąty na krzywej to jasność max i min,
+  - podczas przeciągania widać dokładną wartość, a zmiana zapisuje się po puszczeniu.
+- **Pasek barwy**: przeciągasz końce zakresu min i max. Obok przełączniki kształtu krzywej i „co sterować”. Pod spodem są „Dokładne wartości” do wpisania liczbami.
+- **Lokalizacja** (tryb Słońce – strefa):
+  - lokalizacją jest punkt pod celownikiem obracanego globusa; globus przybliżasz kółkiem myszy albo dwoma palcami,
+  - współrzędne możesz też wpisać w polu „Lokalizacja pod celownikiem” (np. `54.35, 18.65` albo `54.35N 18.65E`), a globus sam obróci się w to miejsce,
+  - przyciski pod globusem to Twoje strefy z HA,
+  - tabela pokazuje naturalny i efektywny wschód i zachód w czasie lokalnym tamtego miejsca i w czasie polskim; strefę czasową miejsca wyznacza biblioteka `tzfpy`, doinstalowywana automatycznie (gdy dla danego sprzętu jej brak, czas lokalny jest przybliżany z długości geograficznej),
+  - zmiana zapisuje się dopiero przyciskiem „Zapisz lokalizację”.
+- **Tryb Ręczny**: kwadrat, w którym poziomo jest barwa, a pionowo jasność. Przeciągasz punkt, a kropki pokazują światła.
+- **Sen**: suwaki jasności i barwy z podglądem koloru.
+- **Światła i korekty**: dla każdego światła suwaki korekty jasności (×) i barwy (±K), status oraz przyciski Wstrzymaj, Wznów i ↺ (bez korekty).
+- **Zaawansowane** (tylko administrator): interwał, przejście, osobne komendy. Zapis przeładowuje integrację.
+
+Mapa świata jest wbudowana w integrację, więc globus działa bez dostępu do internetu.
+
+## Pulpit z kartami
 
 Gotowy widok Sekcje: [`dashboards/rytm_panel.yaml`](dashboards/rytm_panel.yaml).
 

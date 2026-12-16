@@ -24,6 +24,7 @@ from .const import (
     SERVICE_APPLY,
     SERVICE_PAUSE,
     SERVICE_RESUME,
+    SERVICE_SET_CORRECTION,
     SERVICE_SET_MANUAL,
     SUBENTRY_GROUP,
 )
@@ -144,6 +145,17 @@ SET_MANUAL_SCHEMA = vol.Schema(
 )
 
 
+SET_CORRECTION_SCHEMA = vol.Schema(
+    {
+        **TARGET_SCHEMA,
+        vol.Optional("brightness"): vol.All(vol.Coerce(float), vol.Range(30, 150)),
+        vol.Optional("color_temp_kelvin_offset"): vol.All(
+            vol.Coerce(int), vol.Range(-1000, 1000)
+        ),
+    }
+)
+
+
 @callback
 def _resolve(
     hass: HomeAssistant, entity_ids: list[str]
@@ -198,6 +210,14 @@ def _register_services(hass: HomeAssistant) -> None:
             if call.data["activate"]:
                 controller.async_set_mode(MODE_MANUAL)
 
+    async def set_correction(call: ServiceCall) -> None:
+        for controller, lights in _resolve(hass, call.data[ATTR_ENTITY_ID]).items():
+            controller.async_set_correction(
+                controller.lights if lights is None else lights,
+                brightness=call.data.get("brightness"),
+                kelvin=call.data.get("color_temp_kelvin_offset"),
+            )
+
     async def pause(call: ServiceCall) -> None:
         for controller, lights in _resolve(hass, call.data[ATTR_ENTITY_ID]).items():
             controller.async_pause(lights)
@@ -210,6 +230,9 @@ def _register_services(hass: HomeAssistant) -> None:
     hass.services.async_register(DOMAIN, SERVICE_APPLY, apply, schema=target)
     hass.services.async_register(
         DOMAIN, SERVICE_SET_MANUAL, set_manual, schema=SET_MANUAL_SCHEMA
+    )
+    hass.services.async_register(
+        DOMAIN, SERVICE_SET_CORRECTION, set_correction, schema=SET_CORRECTION_SCHEMA
     )
     hass.services.async_register(DOMAIN, SERVICE_PAUSE, pause, schema=target)
     hass.services.async_register(DOMAIN, SERVICE_RESUME, resume, schema=target)

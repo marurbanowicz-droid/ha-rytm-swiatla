@@ -35,6 +35,31 @@ set_manual:
       selector:
         boolean: {}
 
+set_correction:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - integration: rytm
+            - domain: light
+    brightness:
+      selector:
+        number:
+          min: 30
+          max: 150
+          step: 1
+          unit_of_measurement: "%"
+    color_temp_kelvin_offset:
+      selector:
+        number:
+          min: -1000
+          max: 1000
+          step: 50
+          unit_of_measurement: K
+
 pause:
   fields:
     entity_id:

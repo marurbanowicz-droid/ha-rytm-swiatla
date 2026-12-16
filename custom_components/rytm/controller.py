@@ -69,7 +69,10 @@ from .const import (
     CONTROL_COLOR,
     MODE_SUN_HOME,
     MODE_SUN_ZONE,
+    CORR_BRIGHTNESS,
+    CORR_KELVIN,
     S_CONTROL,
+    S_CORRECTIONS,
     S_LATITUDE,
     S_LONGITUDE,
     S_SHAPE,
@@ -284,6 +287,43 @@ class GroupController:
         """Czy Rytm steruje barwą."""
         return self.control in (CONTROL_BOTH, CONTROL_COLOR)
 
+    # ---------------------------------------------------------------- korekty
+    def correction(self, entity_id: str) -> tuple[float, int]:
+        """Korekta światła: (mnożnik jasności w %, przesunięcie barwy w K)."""
+        corr = self.settings.get(S_CORRECTIONS, {}).get(entity_id, {})
+        return float(corr.get(CORR_BRIGHTNESS, 100)), int(corr.get(CORR_KELVIN, 0))
+
+    def corrected(
+        self, entity_id: str, brightness_pct: float, kelvin: int
+    ) -> tuple[float, int]:
+        """Cel grupy po korekcie danego światła (przed przycięciem do żarówki)."""
+        factor, shift = self.correction(entity_id)
+        return (
+            min(max(brightness_pct * factor / 100, 1.0), 100.0),
+            int(kelvin + shift),
+        )
+
+    @callback
+    def async_set_correction(
+        self,
+        lights: Iterable[str],
+        brightness: float | None = None,
+        kelvin: int | None = None,
+    ) -> None:
+        """Ustaw korekty wybranych świateł i od razu zastosuj."""
+        corrections = dict(self.settings.get(S_CORRECTIONS, {}))
+        for eid in set(lights) & set(self.lights):
+            corr = dict(corrections.get(eid, {}))
+            if brightness is not None:
+                corr[CORR_BRIGHTNESS] = round(float(brightness), 1)
+            if kelvin is not None:
+                corr[CORR_KELVIN] = int(kelvin)
+            if corr.get(CORR_BRIGHTNESS, 100) == 100 and corr.get(CORR_KELVIN, 0) == 0:
+                corrections.pop(eid, None)
+            else:
+                corrections[eid] = corr
+        self.async_set_setting(S_CORRECTIONS, corrections)
+
     # ------------------------------------------------------------- lokalizacja
     def location(self) -> tuple[float, float, str | None]:
         """Współrzędne, dla których liczony jest wschód/zachód.
@@ -459,6 +499,11 @@ class GroupController:
             "control": self.control,
             "location": list(self.location()[:2]),
             "zone": self.location()[2],
+            "corrections": {
+                eid: {CORR_BRIGHTNESS: corr[0], CORR_KELVIN: corr[1]}
+                for eid in self.lights
+                if (corr := self.correction(eid)) != (100.0, 0)
+            },
             "lights": list(self.lights),
             "paused": sorted(self.paused),
             "curve": self.day_curve(),
@@ -564,6 +609,7 @@ class GroupController:
         state = self.hass.states.get(entity_id)
         if state is None or state.state != STATE_ON:
             return
+        brightness_pct, kelvin = self.corrected(entity_id, brightness_pct, kelvin)
         attrs = state.attributes
         modes = attrs.get(ATTR_SUPPORTED_COLOR_MODES) or []
 

@@ -274,6 +274,24 @@
         }
       }
     },
+    "set_correction": {
+      "name": "Set light correction",
+      "description": "Corrects brightness and colour temperature of individual lights relative to the group target. A whole-group Rhythm entity sets all its lights.",
+      "fields": {
+        "entity_id": {
+          "name": "Target",
+          "description": "A Rhythm entity (whole group) or lights from a group."
+        },
+        "brightness": {
+          "name": "Brightness factor",
+          "description": "100 % = no change, 70 % = 30 % dimmer than the group."
+        },
+        "color_temp_kelvin_offset": {
+          "name": "Colour temperature offset",
+          "description": "Added to the group target, e.g. −300 K = warmer."
+        }
+      }
+    },
     "pause": {
       "name": "Pause",
       "description": "Rhythm stops controlling the lights until they are turned off or resumed.",

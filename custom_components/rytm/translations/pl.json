@@ -71,6 +71,9 @@
       },
       "sleep": {
         "name": "Sen"
+      },
+      "travel_active": {
+        "name": "Plan zmiany strefy"
       }
     },
     "select": {
@@ -230,6 +233,43 @@
             "name": "Światła"
           }
         }
+      },
+      "travel_shift": {
+        "name": "Przesunięcie świateł dziś",
+        "state_attributes": {
+          "target": {
+            "name": "Cel"
+          },
+          "time_zone": {
+            "name": "Strefa czasowa"
+          },
+          "diff_hours": {
+            "name": "Różnica czasu"
+          },
+          "full_shift": {
+            "name": "Pełne przesunięcie"
+          },
+          "pre_shift": {
+            "name": "Przesunięcie przed wyjazdem"
+          },
+          "departure": {
+            "name": "Wyjazd"
+          },
+          "return": {
+            "name": "Powrót"
+          }
+        }
+      },
+      "travel_stage": {
+        "name": "Etap planu",
+        "state": {
+          "inactive": "Nieaktywny",
+          "scheduled": "Zaplanowany",
+          "preparing": "Przygotowanie",
+          "stay": "Pobyt",
+          "readapting": "Readaptacja",
+          "finished": "Zakończony"
+        }
       }
     },
     "button": {
@@ -238,6 +278,12 @@
       },
       "resume": {
         "name": "Wznów"
+      },
+      "travel_normal_today": {
+        "name": "Zwykły rytm dziś"
+      },
+      "travel_end": {
+        "name": "Zakończ plan"
       }
     }
   },

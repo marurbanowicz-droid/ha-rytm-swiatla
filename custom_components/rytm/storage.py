@@ -44,6 +44,16 @@ class RytmStore:
         self._data["groups"][subentry_id] = merged
         return merged
 
+    def travel(self) -> dict[str, Any] | None:
+        """Zapisany plan zmiany strefy."""
+        plan = self._data.get("travel")
+        return copy.deepcopy(plan) if isinstance(plan, dict) else None
+
+    def set_travel(self, plan: dict[str, Any]) -> None:
+        """Zapisz plan zmiany strefy."""
+        self._data["travel"] = copy.deepcopy(plan)
+        self.async_save()
+
     def prune(self, valid_ids: set[str]) -> None:
         """Usuń ustawienia grup, których już nie ma."""
         removed = [sid for sid in self._data["groups"] if sid not in valid_ids]

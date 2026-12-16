@@ -45,12 +45,13 @@ from .const import (
     SHAPES,
     ZONE_COORDINATES,
 )
+from . import travel as tr
 from .controller import GroupController, astral_events
+from .tzlookup import async_timezone_at as _timezone_at
 
 _LOGGER = logging.getLogger(__name__)
 
-TZ_REQUIREMENT = "tzfpy==2.2.0"
-DATA_TZ = f"{DOMAIN}_tz_lookup"
+from .tzlookup import DATA_TZ  # noqa: E402,F401 – dla testów
 
 SETTING_KEYS = (
     S_MANUAL_BRIGHTNESS,
@@ -133,6 +134,8 @@ def async_register(hass: HomeAssistant) -> None:
         ws_resume,
         ws_config,
         ws_location_preview,
+        ws_travel_get,
+        ws_travel_set,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -194,34 +197,6 @@ def _group_payload(hass: HomeAssistant, controller: GroupController) -> dict[str
         },
         "card": controller.card_data(),
     }
-
-
-async def _timezone_at(hass: HomeAssistant, lat: float, lon: float) -> str | None:
-    """Strefa czasowa w podanym miejscu (tzfpy, doinstalowany przy pierwszym użyciu)."""
-    lookup = hass.data.get(DATA_TZ)
-    if lookup is None:
-        lookup = False
-        try:
-            from homeassistant.requirements import (  # noqa: PLC0415
-                async_process_requirements,
-            )
-
-            await async_process_requirements(hass, DOMAIN, [TZ_REQUIREMENT])
-            from tzfpy import get_tz  # noqa: PLC0415
-
-            lookup = get_tz
-        except Exception as err:  # noqa: BLE001 – brak biblioteki to nie błąd panelu
-            _LOGGER.info(
-                "Dokładna strefa czasowa niedostępna (%s) – używam przybliżenia", err
-            )
-        hass.data[DATA_TZ] = lookup
-    if not lookup:
-        return None
-    try:
-        name = await hass.async_add_executor_job(lookup, lon, lat)
-    except Exception:  # noqa: BLE001
-        return None
-    return name or None
 
 
 # ------------------------------------------------------------------ komendy
@@ -426,3 +401,106 @@ async def ws_location_preview(hass: HomeAssistant, connection, msg) -> None:
             "polar": polar,
         },
     )
+
+
+# ---------------------------------------------------------- zmiana strefy
+def _date_str(value: Any) -> str | None:
+    if value in (None, ""):
+        return None
+    return dt_util.parse_date(str(value)).isoformat()  # type: ignore[union-attr]
+
+
+def _datetime_str(value: Any) -> str:
+    parsed = datetime.fromisoformat(str(value))
+    return parsed.replace(tzinfo=None, second=0, microsecond=0).strftime("%Y-%m-%dT%H:%M")
+
+
+TARGET_SCHEMA = vol.Any(
+    None,
+    vol.Schema(
+        {
+            vol.Required("latitude"): vol.All(vol.Coerce(float), vol.Range(-90, 90)),
+            vol.Required("longitude"): vol.All(vol.Coerce(float), vol.Range(-180, 180)),
+            vol.Optional("name"): vol.Any(None, str),
+            vol.Optional("zone"): vol.Any(None, str),
+            vol.Optional("time_zone"): vol.Any(None, str),
+        }
+    ),
+)
+
+TRAVEL_SCHEMA = vol.Schema(
+    {
+        vol.Optional("active"): cv.boolean,
+        vol.Optional("target"): TARGET_SCHEMA,
+        vol.Optional("departure"): _datetime_str,
+        vol.Optional("start"): _date_str,
+        vol.Optional("pre_fraction"): vol.All(vol.Coerce(float), vol.Range(0, 1)),
+        vol.Optional("return_date"): _date_str,
+        vol.Optional("readapt_days"): vol.All(vol.Coerce(int), vol.Range(1, 21)),
+        vol.Optional("profile"): vol.In(tr.PROFILES),
+        vol.Optional("max_step"): vol.All(vol.Coerce(float), vol.Range(0.25, 4)),
+        vol.Optional("direction"): vol.In(tr.DIRECTIONS),
+        vol.Optional("shift_mode"): vol.In(tr.SHIFT_MODES),
+        vol.Optional("earliest_light"): _time_str,
+        vol.Optional("latest_dim"): _time_str,
+        vol.Optional("during_stay"): vol.In(tr.STAY_MODES),
+        vol.Optional("groups"): [str],
+        vol.Optional("notify"): vol.Any(None, "", cv.service),
+        vol.Optional("notify_time"): _time_str,
+        vol.Optional("normal_today"): vol.Any(None, _date_str),
+    }
+)
+
+
+def _travel(hass: HomeAssistant, connection, msg):
+    entries = hass.config_entries.async_loaded_entries(DOMAIN)
+    if not entries:
+        connection.send_error(msg["id"], "not_loaded", "Integracja nie jest załadowana")
+        return None
+    return entries[0].runtime_data.travel
+
+
+@websocket_api.websocket_command({vol.Required("type"): "rytm/travel_get"})
+@callback
+def ws_travel_get(hass: HomeAssistant, connection, msg) -> None:
+    """Plan zmiany strefy z harmonogramem i tabelą dni."""
+    if (travel := _travel(hass, connection, msg)) is None:
+        return
+    connection.send_result(msg["id"], travel.preview())
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "rytm/travel_set",
+        vol.Required("plan"): dict,
+        vol.Optional("dry_run", default=False): cv.boolean,
+    }
+)
+@websocket_api.async_response
+async def ws_travel_set(hass: HomeAssistant, connection, msg) -> None:
+    """Zmień plan (albo tylko policz podgląd, gdy dry_run)."""
+    if (travel := _travel(hass, connection, msg)) is None:
+        return
+    try:
+        changes = TRAVEL_SCHEMA(msg["plan"])
+    except vol.Invalid as err:
+        connection.send_error(msg["id"], "invalid_format", str(err))
+        return
+    if changes.get("notify") == "":
+        changes["notify"] = None
+    if msg["dry_run"]:
+        draft = dict(travel.plan)
+        target = changes.pop("target", ...)
+        draft.update(changes)
+        if target is not ...:
+            draft["target"] = await travel._resolve_target(target)  # noqa: SLF001
+        connection.send_result(msg["id"], travel.preview(draft))
+        return
+    if changes.get("active") and not tr.TravelEval(
+        {**travel.plan, **{k: v for k, v in changes.items() if k != "target"}},
+        dt_util.get_default_time_zone(),
+    ).ready and "target" not in changes:
+        connection.send_error(msg["id"], "incomplete", "Ustaw cel i datę wyjazdu")
+        return
+    await travel.async_update(changes)
+    connection.send_result(msg["id"], travel.preview())

@@ -9,7 +9,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import RytmConfigEntry
-from .entity import RytmEntity
+from .entity import RytmEntity, RytmTravelEntity
 
 
 async def async_setup_entry(
@@ -18,6 +18,7 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Dodaj encje."""
+    async_add_entities([RytmTravelSwitch(entry.runtime_data.travel, "travel_active")])
     for subentry_id, controller in entry.runtime_data.groups.items():
         async_add_entities(
             [RytmMainSwitch(controller, "enabled"), RytmSleepSwitch(controller, "sleep")],
@@ -57,3 +58,25 @@ class RytmSleepSwitch(RytmEntity, SwitchEntity):
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Wyłącz."""
         self.controller.async_set_sleep(False)
+
+
+class RytmTravelSwitch(RytmTravelEntity, SwitchEntity):
+    """Plan zmiany strefy aktywny."""
+
+    @property
+    def is_on(self) -> bool:
+        """Czy plan jest włączony."""
+        return bool(self.travel.plan.get("active"))
+
+    @property
+    def available(self) -> bool:
+        """Plan musi mieć cel i datę wyjazdu."""
+        return self.travel.eval.ready
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Włącz plan."""
+        self.travel.async_set_active(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Wyłącz plan."""
+        self.travel.async_set_active(False)

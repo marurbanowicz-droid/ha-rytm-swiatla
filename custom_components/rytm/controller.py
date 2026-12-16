@@ -50,7 +50,7 @@ from astral import Observer
 from astral.sun import sunrise as astral_sunrise, sunset as astral_sunset
 from homeassistant.util import dt as dt_util
 
-from . import curve
+from . import curve, travel as travel_mod
 from .const import (
     ACTIVE_MODES,
     CONF_INTERVAL,
@@ -98,9 +98,11 @@ from .const import (
     S_RISE_MINUTES,
     S_SUNRISE_OFFSET,
     S_SUNSET_OFFSET,
-    TOLERANCE_BRIGHTNESS,
-    TOLERANCE_MIRED,
-    TRANSITION_GRACE,
+    S_GRACE,
+    S_ON_TRANSITION,
+    S_QUICK_TRANSITION,
+    S_TOL_BRIGHTNESS,
+    S_TOL_MIRED,
 )
 from .override import Expectation, deviates
 from .storage import RytmStore
@@ -108,7 +110,7 @@ from .storage import RytmStore
 _LOGGER = logging.getLogger(__name__)
 
 # Przejście przy reakcji na zmianę ustawień / Zastosuj / Wznów
-QUICK_TRANSITION = 2
+QUICK_TRANSITION = 2  # wartość domyślna; właściwa w ustawieniach grupy
 
 _COLOR_MODES_NOT_CT = {
     ColorMode.HS,
@@ -194,7 +196,7 @@ class GroupController:
         )
         self.entry.async_create_task(
             self.hass,
-            self.async_apply(transition=QUICK_TRANSITION),
+            self.async_apply(transition=self.quick_transition),
             f"rytm start {self.name}",
             eager_start=False,
         )
@@ -276,6 +278,11 @@ class GroupController:
         self._notify()
         if self.active:
             self._schedule_apply()
+
+    @property
+    def quick_transition(self) -> float:
+        """Przejście po zmianie ustawień, Zastosuj i Wznów (s)."""
+        return float(self.settings.get(S_QUICK_TRANSITION, QUICK_TRANSITION))
 
     @property
     def sleep(self) -> bool:
@@ -416,14 +423,20 @@ class GroupController:
         return travel.eval
 
     def window_on(self, day: date, travel_eval: Any = None) -> curve.SunWindow:
-        """Okna przejść na dany dzień.
+        """Okna przejść na dany dzień (z planem zmiany strefy).
 
         `travel_eval` pozwala policzyć podgląd dla planu, który nie jest zapisany.
         """
+        return self.day_plan(day, travel_eval).window
+
+    def day_plan(self, day: date, travel_eval: Any = None) -> travel_mod.DayPlan:
+        """Okna dnia wraz ze szczegółami planu (przesunięcia, limity)."""
         s = self.settings
         lat, lon, _zone = self.location()
         preview = travel_eval is not None
         ev = travel_eval if preview else self._travel_eval()
+        if self.mode not in SUN_MODES:
+            ev = None
         key = (
             day,
             self.mode == MODE_SUN_ZONE,
@@ -435,44 +448,32 @@ class GroupController:
         if not preview and key in self._window_cache:
             return self._window_cache[key]
         sunrise, sunset = self._sun_events(day, lat, lon)
-        window = self.window_for(day, sunrise, sunset)
-        if ev is not None and self.mode in SUN_MODES:
-            target_window = None
-            if ev.plan.get("shift_mode") == "target_sun":
-                target_window = self.target_window(ev, day)
-            window = ev.adjust_window(
-                window,
-                rise_min=float(s[S_RISE_MINUTES]),
-                fall_min=float(s[S_FALL_MINUTES]),
-                target_window=target_window,
+        target_rise = target_set = None
+        if ev is not None and ev.plan.get("shift_mode") == "target_sun" and ev.plan.get("target"):
+            tgt = ev.plan["target"]
+            target_rise, target_set = astral_events(
+                day, float(tgt["latitude"]), float(tgt["longitude"])
             )
-        if not preview:
-            if len(self._window_cache) > 8:
-                self._window_cache.clear()
-            self._window_cache[key] = window
-        return window
-
-    def target_window(self, ev: Any, day: date) -> curve.SunWindow | None:
-        """Okna przejść w miejscu docelowym (limity liczone w tamtejszym czasie)."""
-        target = ev.plan.get("target")
-        if not target or ev.target_tz is None:
-            return None
-        rise, fall = astral_events(
-            day, float(target["latitude"]), float(target["longitude"]), ev.target_tz
-        )
-        s = self.settings
-        return curve.effective_window(
+        result = travel_mod.plan_day(
+            ev,
             day=day,
-            tz=ev.target_tz,
-            sunrise=rise,
-            sunset=fall,
-            sunrise_offset_min=float(s[S_SUNRISE_OFFSET]),
-            sunset_offset_min=float(s[S_SUNSET_OFFSET]),
-            latest_sunrise=_parse_time(s[S_LATEST_SUNRISE]),
-            earliest_sunset=_parse_time(s[S_EARLIEST_SUNSET]),
+            tz=dt_util.get_default_time_zone(),
+            natural_rise=sunrise,
+            natural_set=sunset,
+            target_rise=target_rise,
+            target_set=target_set,
+            sunrise_offset=float(s[S_SUNRISE_OFFSET]),
+            sunset_offset=float(s[S_SUNSET_OFFSET]),
+            latest_sunrise=s[S_LATEST_SUNRISE],
+            earliest_sunset=s[S_EARLIEST_SUNSET],
             rise_min=float(s[S_RISE_MINUTES]),
             fall_min=float(s[S_FALL_MINUTES]),
         )
+        if not preview:
+            if len(self._window_cache) > 8:
+                self._window_cache.clear()
+            self._window_cache[key] = result
+        return result
 
     def _windows_around(self, now: datetime) -> list[curve.SunWindow]:
         """Okna dnia bieżącego, a przy planie podróży także sąsiednich.
@@ -623,7 +624,7 @@ class GroupController:
             self._save_paused()
             self._notify()
         await self.async_apply(
-            transition=QUICK_TRANSITION, lights=targets, force=True
+            transition=self.quick_transition, lights=targets, force=True
         )
 
     # -------------------------------------------------------------- sterowanie
@@ -642,8 +643,10 @@ class GroupController:
 
     @callback
     def _schedule_apply(
-        self, transition: float = QUICK_TRANSITION, lights: Iterable[str] | None = None
+        self, transition: float | None = None, lights: Iterable[str] | None = None
     ) -> None:
+        if transition is None:
+            transition = self.quick_transition
         self.entry.async_create_task(
             self.hass,
             self.async_apply(transition=transition, lights=lights),
@@ -823,7 +826,10 @@ class GroupController:
             # Właśnie włączone. Jeśli to było włączenie z jasnością/barwą,
             # światło jest już wstrzymane (zdarzenie usługi przychodzi wcześniej).
             if self.active and entity_id not in self.paused:
-                self._schedule_apply(transition=0, lights=[entity_id])
+                self._schedule_apply(
+                    transition=float(self.settings.get(S_ON_TRANSITION, 0)),
+                    lights=[entity_id],
+                )
             return
 
         if not self.active or entity_id in self.paused:
@@ -848,9 +854,9 @@ class GroupController:
             self.clock(),
             attrs.get(ATTR_BRIGHTNESS),
             curve.kelvin_to_mired(kelvin) if kelvin else None,
-            tolerance_brightness=TOLERANCE_BRIGHTNESS,
-            tolerance_mired=TOLERANCE_MIRED,
-            grace=TRANSITION_GRACE,
+            tolerance_brightness=float(self.settings.get(S_TOL_BRIGHTNESS, 3)) * 255 / 100,
+            tolerance_mired=float(self.settings.get(S_TOL_MIRED, 10)),
+            grace=float(self.settings.get(S_GRACE, 10)),
         ):
             self.async_pause([entity_id])
 

@@ -71,6 +71,11 @@ S_SLEEP_BRIGHTNESS: Final = "sleep_brightness"
 S_SLEEP_KELVIN: Final = "sleep_kelvin"
 S_SHAPE: Final = "shape"
 S_CONTROL: Final = "control"
+S_TOL_BRIGHTNESS: Final = "tolerance_brightness"  # % jasności
+S_TOL_MIRED: Final = "tolerance_mired"
+S_GRACE: Final = "transition_grace"  # s
+S_QUICK_TRANSITION: Final = "quick_transition"  # s – po zmianie ustawień, Zastosuj, Wznów
+S_ON_TRANSITION: Final = "on_transition"  # s – przy włączeniu światła
 S_CORRECTIONS: Final = "corrections"  # {entity_id: {"brightness": %, "kelvin": K}}
 
 CORR_BRIGHTNESS: Final = "brightness"
@@ -103,6 +108,11 @@ DEFAULT_SETTINGS: Final[dict] = {
     S_SHAPE: SHAPE_LINEAR,
     S_CONTROL: CONTROL_BOTH,
     S_CORRECTIONS: {},
+    S_TOL_BRIGHTNESS: 3,
+    S_TOL_MIRED: 10,
+    S_GRACE: 10,
+    S_QUICK_TRANSITION: 2,
+    S_ON_TRANSITION: 0,
 }
 
 STORAGE_VERSION: Final = 1

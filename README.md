@@ -97,6 +97,11 @@ przyciski Zastosuj i Wznów.
 
 Po instalacji w pasku bocznym pojawia się **Rytm światła**: pełny panel do sterowania grupami, bez wpisywania liczb.
 
+Każda sekcja ma nagłówek, którym ją zwijasz. Ustawienia są ułożone w trzech poziomach:
+na wierzchu to, czego używasz na co dzień; pod **Więcej ustawień** szczegóły; pod **Zaawansowane**
+dostrajanie integracji (interwał i przejścia, tolerancje wykrywania przejęcia, skład i nazwa grupy,
+bezpieczniki i powiadomienia planu podróży). Stan zwinięcia panel zapamiętuje.
+
 - **Nagłówek**: zakładki grup, przełączniki Rytm i Sen, tryb jako przyciski.
 - **Krzywa doby** (tryby Słońce). Uchwyty przeciągasz myszą albo palcem:
   - kółka na osi czasu zmieniają czas narastania i opadania,
@@ -131,8 +136,12 @@ Plan przesuwa rytm świateł dzień po dniu w stronę czasu w miejscu docelowym.
 - **Profil**: stały krok, łagodnie, przyspieszająco albo wg kierunku (wcześniej do 1 h na dobę, później do 1,5 h;
   typowe zalecenie, nie porada medyczna). **Maks. krok na dobę** obcina część przed wyjazdem, jeśli nie zdążysz;
   panel pokazuje to wprost.
-- **Tryb przesuwania**: przesuń krzywą domu (ta sama długość dnia) albo przejdź do słońca w miejscu docelowym
-  (razem z tamtejszą długością dnia i limitami w tamtejszym czasie).
+- **Tryb przesuwania**: przesuń krzywą domu (wschód i zachód o tę samą różnicę czasu) albo słońce w miejscu
+  docelowym: wschód i zachód przesuwają się **niezależnie**, każdy o swoją różnicę względem słońca w domu
+  (np. Fortaleza w grudniu: wschód +1 h 44 min, zachód +6 h 12 min), stopniowo według planu.
+- **Limity dnia** (najpóźniejszy wschód, najwcześniejszy zachód) domyślnie przesuwają się razem z planem;
+  w Zaawansowanych możesz zostawić je w czasie domowym. Tabela oznacza gwiazdką godziny wyznaczone przez limit,
+  a nie przez słońce, i pokazuje słońce w domu dla porównania.
 - **Kierunek**: najkrótsza droga, zawsze wcześniej albo zawsze później.
 - **Bezpieczniki**: najwcześniejsze rozjaśnianie i najpóźniejsze ściemnianie w czasie domowym.
 - **Podczas pobytu**: zwykły rytm, utrzymanie czasu docelowego albo wyłączenie Rytmu.

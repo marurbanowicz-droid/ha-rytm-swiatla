@@ -279,3 +279,21 @@ async def test_frontend_registration(hass):
     assert paths[0].url_path == "/rytm_static"
     url = add_js.call_args[0][1]
     assert url.startswith("/rytm_static/rytm-cards.js?v=")
+
+
+async def test_panel_registered(hass):
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    from custom_components.rytm import _async_register_frontend
+
+    hass.http = MagicMock(async_register_static_paths=AsyncMock())
+    hass.config.components.add("frontend")
+    with (
+        patch("homeassistant.components.frontend.add_extra_js_url"),
+        patch("homeassistant.components.panel_custom.async_register_panel") as reg,
+    ):
+        await _async_register_frontend(hass)
+    kwargs = reg.call_args.kwargs
+    assert kwargs["frontend_url_path"] == "rytm"
+    assert kwargs["webcomponent_name"] == "rytm-panel"
+    assert kwargs["module_url"].startswith("/rytm_static/rytm-panel.js?v=")

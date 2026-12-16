@@ -3,7 +3,8 @@
   "name": "Rytm światła",
   "after_dependencies": [
     "frontend",
-    "http"
+    "http",
+    "panel_custom"
   ],
   "codeowners": [
     "@marurbanowicz-droid"
@@ -15,5 +16,5 @@
   "issue_tracker": "https://github.com/marurbanowicz-droid/ha-rytm-swiatla/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "0.6.0"
+  "version": "0.7.0"
 }

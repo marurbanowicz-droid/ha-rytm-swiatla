@@ -71,6 +71,12 @@ S_SLEEP_BRIGHTNESS: Final = "sleep_brightness"
 S_SLEEP_KELVIN: Final = "sleep_kelvin"
 S_SHAPE: Final = "shape"
 S_CONTROL: Final = "control"
+S_CORRECTIONS: Final = "corrections"  # {entity_id: {"brightness": %, "kelvin": K}}
+
+CORR_BRIGHTNESS: Final = "brightness"
+CORR_KELVIN: Final = "kelvin"
+CORR_BRIGHTNESS_RANGE: Final = (30, 150)
+CORR_KELVIN_RANGE: Final = (-1000, 1000)
 
 DEFAULT_SETTINGS: Final[dict] = {
     S_MODE: MODE_SUN_HOME,
@@ -96,6 +102,7 @@ DEFAULT_SETTINGS: Final[dict] = {
     S_SLEEP_KELVIN: 2000,
     S_SHAPE: SHAPE_LINEAR,
     S_CONTROL: CONTROL_BOTH,
+    S_CORRECTIONS: {},
 }
 
 STORAGE_VERSION: Final = 1
@@ -132,3 +139,4 @@ SERVICE_APPLY: Final = "apply"
 SERVICE_SET_MANUAL: Final = "set_manual"
 SERVICE_PAUSE: Final = "pause"
 SERVICE_RESUME: Final = "resume"
+SERVICE_SET_CORRECTION: Final = "set_correction"

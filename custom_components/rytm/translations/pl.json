@@ -274,6 +274,24 @@
         }
       }
     },
+    "set_correction": {
+      "name": "Ustaw korektę świateł",
+      "description": "Koryguje jasność i barwę wybranych świateł względem celu grupy. Encja Rytmu (cała grupa) ustawia wszystkie jej światła.",
+      "fields": {
+        "entity_id": {
+          "name": "Cel",
+          "description": "Encja Rytmu (cała grupa) lub światła z grupy."
+        },
+        "brightness": {
+          "name": "Mnożnik jasności",
+          "description": "100 % = bez zmian, 70 % = o 30 % ciemniej niż grupa."
+        },
+        "color_temp_kelvin_offset": {
+          "name": "Przesunięcie barwy",
+          "description": "Dodawane do celu grupy, np. −300 K = cieplej."
+        }
+      }
+    },
     "pause": {
       "name": "Wstrzymaj",
       "description": "Rytm przestaje sterować światłami do ich zgaszenia lub wznowienia.",

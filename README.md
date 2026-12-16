@@ -54,6 +54,28 @@ nie jest przejęciem: Rytm od razu ustawia swoje wartości. „Zastosuj” nigdy
 Znane ograniczenie IKEA: przy włączeniu żarówka na moment zapala się z poprzednią jasnością,
 a potem przechodzi na wartości Rytmu.
 
+## Korekty świateł
+
+Każde światło w grupie może mieć własną korektę względem celu Rytmu, bez tworzenia osobnej grupy:
+
+- **mnożnik jasności** 30–150 % (100 % = bez zmian, 70 % = o 30 % ciemniej), wynik przycinany do 1–100 %,
+- **przesunięcie barwy** −1000…+1000 K, przycinane do zakresu żarówki.
+
+Korekty działają we wszystkich trybach, także w trybie Sen. Wykrywanie przejęcia porównuje stan
+z wartością po korekcie. Lepiej przyciemniać jaśniejsze światła niż rozjaśniać słabsze, bo przy 100 %
+grupy mnożnik powyżej 100 % nic już nie zmieni.
+
+```yaml
+action: rytm.set_correction
+data:
+  entity_id: light.kinkiet
+  brightness: 70
+  color_temp_kelvin_offset: -300
+```
+
+Ustawienie 100 % i 0 K usuwa korektę. Encja Rytmu jako cel (np. `select.salon_tryb`) ustawia korektę
+wszystkim światłom grupy. Korekty będzie też można ustawiać w panelu sterowania (kolejny PR).
+
 ## Encje (na grupę)
 
 Przełącznik Rytm, tryb, ręczna jasność i barwa, jasność i barwa min/max, offsety, limity godzin,
@@ -67,6 +89,7 @@ przyciski Zastosuj i Wznów.
 |---|---|
 | `rytm.apply` | Zastosuj teraz (encja Rytmu = cała grupa, albo wybrane światła). |
 | `rytm.set_manual` | Wartości trybu Ręczny, opcjonalnie z przełączeniem na Ręczny. |
+| `rytm.set_correction` | Korekta jasności (mnożnik %) i barwy (±K) wybranych świateł. |
 | `rytm.pause` | Wstrzymaj grupę lub wybrane światła. |
 | `rytm.resume` | Wznów grupę lub wybrane światła. |
 

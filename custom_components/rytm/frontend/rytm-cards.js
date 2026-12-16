@@ -7,7 +7,7 @@
  *   entity: sensor.salon_faza_dnia
  */
 
-const RYTM_VERSION = "0.5.0";
+const RYTM_VERSION = "0.6.0";
 
 const I18N = {
   pl: {
@@ -20,6 +20,7 @@ const I18N = {
     sunrise: "wschód",
     sunset: "zachód",
     paused: "wstrzymane",
+    corr: "korekta",
     off_light: "zgaszone",
     hint: "Przeciągnij, aby obrócić · dwuklik: reset widoku",
     mode_off: "Rytm wyłączony",
@@ -54,6 +55,7 @@ const I18N = {
     sunrise: "sunrise",
     sunset: "sunset",
     paused: "paused",
+    corr: "correction",
     off_light: "off",
     hint: "Drag to rotate · double-click: reset view",
     mode_off: "Rhythm off",
@@ -395,7 +397,8 @@ class Rytm3DCard extends HTMLElement {
       const la = ls?.attributes || {};
       const b = on ? (la.brightness != null ? (la.brightness / 255) * 100 : 100) : null;
       const k = on && la.color_mode === "color_temp" ? la.color_temp_kelvin : null;
-      return { id, name: la.friendly_name || id, on, b, k, paused: paused.has(id) };
+      const c = (a.corrections || {})[id];
+      return { id, name: la.friendly_name || id, on, b, k, paused: paused.has(id), corr: c };
     });
 
     /* --- zakres osi barwy --- */
@@ -621,9 +624,12 @@ class Rytm3DCard extends HTMLElement {
       else dot.style.background = c;
       if (l.on && !l.k) dot.style.borderRadius = "2px";
       el.appendChild(dot);
+      const corrTxt = l.corr
+        ? ` · ${t(hass, "corr")} ${Math.round(l.corr.brightness)} %${l.corr.kelvin ? ` ${l.corr.kelvin > 0 ? "+" : "−"}${Math.abs(l.corr.kelvin)} K` : ""}`
+        : "";
       const txt = l.on
-        ? `${l.name} · ${Math.round(l.b)} %${l.k ? ` · ${l.k} K` : ""}${l.paused ? ` · ${t(hass, "paused")}` : ""}`
-        : `${l.name} · ${t(hass, "off_light")}`;
+        ? `${l.name} · ${Math.round(l.b)} %${l.k ? ` · ${l.k} K` : ""}${l.paused ? ` · ${t(hass, "paused")}` : ""}${corrTxt}`
+        : `${l.name} · ${t(hass, "off_light")}${corrTxt}`;
       el.appendChild(document.createTextNode(txt));
       legend.appendChild(el);
     }

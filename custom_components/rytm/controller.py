@@ -107,6 +107,11 @@ from .const import (
 from .override import Expectation, deviates
 from .storage import RytmStore
 
+# HA 2026 zmieniło nazwę TargetSelectorData na TargetSelection.
+TARGET_SELECTION = getattr(
+    target_helpers, "TargetSelection", None
+) or getattr(target_helpers, "TargetSelectorData")
+
 _LOGGER = logging.getLogger(__name__)
 
 # Przejście przy reakcji na zmianę ustawień / Zastosuj / Wznów
@@ -793,7 +798,7 @@ class GroupController:
         )
         if not touches:
             return
-        selector = target_helpers.TargetSelectorData(service_data)
+        selector = TARGET_SELECTION(service_data)
         if service_data.get(ATTR_ENTITY_ID) == "all":
             referenced = set(self.lights)
         else:

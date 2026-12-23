@@ -3,7 +3,7 @@
  * Serwowany i rejestrowany przez integrację (/rytm).
  */
 
-const PANEL_VERSION = "0.9.0";
+const PANEL_VERSION = "0.10.0";
 const BASE = "/rytm_static";
 
 /* ------------------------------------------------------------------ teksty */
@@ -44,7 +44,20 @@ const TXT = {
     manual_pad: "Wartości ręczne",
     manual_hint: "Przeciągnij punkt: poziomo barwa, pionowo jasność.",
     sleep_card: "Sen",
-    sleep_hint: "Stałe, przygaszone światło w każdym aktywnym trybie.",
+    sleep_hint: "Przygaszone światło na noc, w każdym aktywnym trybie.",
+    sleep_sched: "Godziny snu",
+    sleep_from: "Początek snu",
+    sleep_to: "Koniec snu",
+    sleep_fade: "Przejście przed i po",
+    sleep_info: "Światła ściemniają się od {a}, wartości snu mają od {b} do {c}, a zwykły rytm wraca o {d}.",
+    sleep_same: "Początek i koniec są takie same, więc sen się nie włączy.",
+    sleep_skipped: "Sen tej nocy pominięty. Włącz przełącznik Sen, żeby wrócił.",
+    sleep_until: "Sen włączony ręcznie, skończy się o {c}.",
+    sleep_forever: "Sen włączony ręcznie, trwa do wyłączenia.",
+    sleep_plan: "Światło w ciągu doby",
+    own_sleep: "Własne wartości snu",
+    corr_b_l: "Jasność",
+    corr_k_l: "Barwa",
     lights: "Światła i korekty",
     vs_target: "względem celu grupy",
     light: "Światło",
@@ -239,7 +252,20 @@ const TXT = {
     manual_pad: "Manual values",
     manual_hint: "Drag the point: horizontal colour, vertical brightness.",
     sleep_card: "Sleep",
-    sleep_hint: "Fixed, dim light in every active mode.",
+    sleep_hint: "Dim light for the night, in every active mode.",
+    sleep_sched: "Sleep schedule",
+    sleep_from: "Sleep start",
+    sleep_to: "Sleep end",
+    sleep_fade: "Fade before and after",
+    sleep_info: "Lights start dimming at {a}, hold the sleep values from {b} to {c}, and the normal rhythm is back at {d}.",
+    sleep_same: "Start and end are the same, so sleep won't turn on.",
+    sleep_skipped: "Sleep is skipped tonight. Turn on the Sleep switch to bring it back.",
+    sleep_until: "Sleep turned on manually, ends at {c}.",
+    sleep_forever: "Sleep turned on manually, stays on until you turn it off.",
+    sleep_plan: "Light through the day",
+    own_sleep: "Own sleep values",
+    corr_b_l: "Brightness",
+    corr_k_l: "Colour",
     lights: "Lights and corrections",
     vs_target: "relative to the group target",
     light: "Light",
@@ -556,6 +582,95 @@ function bindDrag(canvas, { hit, move, end, busy }) {
   canvas.addEventListener("pointercancel", stop);
 }
 
+/* godziny snu – tak samo jak w sleep.py */
+const SLEEP_C = [105, 135, 235];
+function sleepWeight(m, windows, shape) {
+  let best = 0;
+  for (const w of windows || []) {
+    if (m >= w.start && m < w.end) return 1;
+    let v = 0;
+    if (m < w.start && w.fade_in) v = 1 - (w.start - m) / w.fade_in;
+    else if (m >= w.end && w.fade_out) v = 1 - (m - w.end) / w.fade_out;
+    best = Math.max(best, ease(clamp(v, 0, 1), shape));
+  }
+  return best;
+}
+function withSleep([b, k], m, s, windows) {
+  const p = sleepWeight(m, windows, s.shape);
+  if (!p) return [b, k];
+  const m1 = 1e6 / k;
+  return [b + (s.sleep_brightness - b) * p, Math.round(1e6 / (m1 + (1e6 / s.sleep_kelvin - m1) * p))];
+}
+function drawSleep(ctx, windows, X, top, bottom) {
+  for (const w of windows || []) {
+    const x1 = X(clamp(w.start, 0, 1440));
+    const x2 = X(clamp(w.end, 0, 1440));
+    if (x2 <= x1) continue;
+    ctx.fillStyle = rgba(SLEEP_C, 0.15);
+    ctx.fillRect(x1, top, x2 - x1, bottom - top);
+    if (x2 - x1 < 16) continue;
+    ctx.fillStyle = rgba(SLEEP_C);
+    ctx.font = "14px Roboto, Noto, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    ctx.fillText("☾", (x1 + x2) / 2, top + 4);
+  }
+}
+
+/* doba ze snem – tylko podgląd (tryb ręczny, gdzie nie ma krzywej słońca) */
+class PlanChart {
+  constructor(canvas, { group, tz }) {
+    this.c = canvas;
+    this.g = group;
+    this.tz = tz;
+    this.draw();
+  }
+
+  draw() {
+    const { ctx, w, h } = setupCanvas(this.c, 130);
+    const col = themeColors(this.c);
+    const X = (m) => 38 + ((w - 52) * m) / 1440;
+    const Y = (b) => 8 + ((h - 30) * (100 - b)) / 100;
+    ctx.clearRect(0, 0, w, h);
+    drawSleep(ctx, this.g.card.sleep_windows, X, Y(100), Y(0));
+    ctx.font = "11px Roboto, Noto, sans-serif";
+    ctx.textBaseline = "middle";
+    ctx.lineWidth = 1;
+    for (const b of [0, 50, 100]) {
+      ctx.strokeStyle = col.grid;
+      ctx.beginPath();
+      ctx.moveTo(X(0), Y(b));
+      ctx.lineTo(X(1440), Y(b));
+      ctx.stroke();
+      ctx.fillStyle = col.sub;
+      ctx.textAlign = "right";
+      ctx.fillText(`${b}%`, 32, Y(b));
+    }
+    ctx.textAlign = "center";
+    for (let hh = 0; hh <= 24; hh += 3) ctx.fillText(String(hh), X(hh * 60), h - 8);
+    const plan = this.g.card.plan || [];
+    ctx.lineWidth = 3;
+    ctx.lineCap = "round";
+    for (let i = 1; i < plan.length; i++) {
+      ctx.strokeStyle = rgba(kRgb(plan[i][2]));
+      ctx.beginPath();
+      ctx.moveTo(X(plan[i - 1][0]), Y(plan[i - 1][1]));
+      ctx.lineTo(X(plan[i][0]), Y(plan[i][1]));
+      ctx.stroke();
+    }
+    ctx.lineCap = "butt";
+    const now = X(minutesInTz(new Date(), this.tz));
+    ctx.strokeStyle = col.text;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([2, 3]);
+    ctx.beginPath();
+    ctx.moveTo(now, Y(100));
+    ctx.lineTo(now, Y(0));
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+}
+
 /* ------------------------------------------------------- edytor krzywej */
 class CurveEditor {
   constructor(canvas, { group, tz, t, onCommit, busy }) {
@@ -688,6 +803,8 @@ class CurveEditor {
     };
     band(win.rs, win.re, [235, 140, 30]);
     band(win.fs, win.fe, [130, 95, 220]);
+    const sleepW = this.g.card.sleep_windows || [];
+    drawSleep(ctx, sleepW, X, pad.t, axis);
     // siatka
     ctx.strokeStyle = col.grid;
     ctx.lineWidth = 1;
@@ -728,8 +845,19 @@ class CurveEditor {
     ctx.lineWidth = 3;
     ctx.lineCap = "round";
     let prev = null;
+    if (sleepW.length) {
+      // krzywa słońca bez snu – cienko, żeby było widać, do czego należą uchwyty
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = col.sub;
+      ctx.globalAlpha = 0.55;
+      ctx.beginPath();
+      for (let m = 0; m <= 1440; m += 5) ctx.lineTo(X(m), Y(curveAt(m, win, s)[0]));
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.lineWidth = 3;
+    }
     for (let m = 0; m <= 1440; m += 5) {
-      const [b, k] = curveAt(m, win, s);
+      const [b, k] = withSleep(curveAt(m, win, s), m, s, sleepW);
       const p = [X(m), Y(b)];
       if (prev) {
         ctx.strokeStyle = rgba(kRgb(k));
@@ -757,7 +885,7 @@ class CurveEditor {
     ctx.lineTo(X(mNow), axis);
     ctx.stroke();
     ctx.setLineDash([]);
-    const [bn, kn] = curveAt(mNow, win, s);
+    const [bn, kn] = withSleep(curveAt(mNow, win, s), mNow, s, sleepW);
     ctx.beginPath();
     ctx.arc(X(mNow), Y(bn), 5, 0, 2 * Math.PI);
     ctx.fillStyle = rgba(kRgb(kn));
@@ -1667,6 +1795,9 @@ const STYLE = `
   details.lvl.adv > summary { color: var(--secondary-text-color); }
   .lvlb { margin-top: 10px; }
   .lights .cc { display: none; }
+  .lights .ls { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr) 196px; gap: 14px; align-items: center; font-size: 13px; color: var(--secondary-text-color); }
+  .lights .ls label { display: flex; align-items: center; gap: 8px; cursor: pointer; min-height: 32px; }
+  .lights .ls .sl { display: flex; flex-direction: column; }
   .lights.withcorr .cc { display: flex; }
   .lights.withcorr .ctag { display: none; }
   .lights:not(.withcorr) .lr { grid-template-columns: minmax(0,1fr) auto; }
@@ -1681,6 +1812,8 @@ const STYLE = `
     .lights .lr .nm { grid-column: 1 / -1; }
     .lights .lr .acts { grid-column: 1 / -1; justify-content: flex-start; }
     .lights .lr.h { display: none; }
+    .lights .ls { grid-template-columns: 1fr 1fr; }
+    .lights .ls label { grid-column: 1 / -1; }
     .mlab { display: inline; }
   }
 `;
@@ -1844,6 +1977,7 @@ class RytmPanel extends HTMLElement {
         b: on ? (a.brightness != null ? (a.brightness / 255) * 100 : 100) : null,
         k: on && a.color_mode === "color_temp" ? a.color_temp_kelvin : null,
         paused: paused.has(id),
+        sleep: (g.card.sleep_lights || {})[id] || null,
         corr: (g.card.corrections || {})[id] || { brightness: 100, kelvin: 0 },
       };
     });
@@ -1968,6 +2102,16 @@ class RytmPanel extends HTMLElement {
       );
     }
 
+    const forced = (g.card.sleep_windows || []).find((w) => w.forced && s.sleep);
+    const from = timeToMin(s.sleep_start);
+    const to = timeToMin(s.sleep_end);
+    const fill = (txt, o) => esc(txt.replace(/\{(\w)\}/g, (_m, k) => o[k]));
+    const sleepNote = forced
+      ? s.sleep_schedule && forced.end < 2880 ? fill(t.sleep_until, { c: hhmm(forced.end) }) : esc(t.sleep_forever)
+      : g.card.sleep_skipped ? esc(t.sleep_skipped)
+      : !s.sleep_schedule ? ""
+      : from === to ? esc(t.sleep_same)
+      : fill(t.sleep_info, { a: hhmm(from - s.sleep_fade), b: hhmm(from), c: hhmm(to), d: hhmm(to + s.sleep_fade) });
     const sc = rgba(kRgb(s.sleep_kelvin), 0.25 + (0.75 * s.sleep_brightness) / 100);
     html += this._section(
       "sleep",
@@ -1978,23 +2122,29 @@ class RytmPanel extends HTMLElement {
         <div class="grid" style="flex:1;margin-top:0">
           ${this._range("sleep_brightness", t.brightness, s.sleep_brightness, 1, 100, 1, "%")}
           ${this._range("sleep_kelvin", t.color, s.sleep_kelvin, 2000, 6500, 50, "K")}
-        </div></div>`,
+        </div></div>
+       <div class="row2"><span class="sw ${s.sleep_schedule ? "on" : ""}" data-sw="sleep_schedule"><i></i>${esc(t.sleep_sched)}</span></div>
+       ${s.sleep_schedule ? `<div class="grid">
+          ${this._time("sleep_start", t.sleep_from, s.sleep_start)}
+          ${this._time("sleep_end", t.sleep_to, s.sleep_end)}
+          ${this._num("sleep_fade", t.sleep_fade, s.sleep_fade, 0, 120, 5, "min")}</div>` : ""}
+       ${sleepNote ? `<div class="hint" style="margin-top:8px">${sleepNote}</div>` : ""}
+       ${mode === "manual" ? `<div class="hint" style="margin:12px 0 4px">${esc(t.sleep_plan)}</div><div class="cw"><canvas id="plan"></canvas></div>` : ""}`,
       { right: `<span class="sw ${s.sleep ? "on" : ""}" data-sw="sleep"><i></i>${esc(t.sleep)}</span>` },
     );
 
     if (this._travel) html += this._travelSection(mode);
 
-    const moreLights = this._isOpen("more-lights");
     html += this._section(
       "lights",
       t.lights,
-      `<div class="lights ${moreLights ? "withcorr" : ""}">
+      `<div class="hint" style="margin-bottom:8px">${esc(t.corr_hint)}</div>
+       <div class="lights withcorr">
         <div class="lr h"><span>${esc(t.light)}</span><span class="cc">${esc(t.corr_b)}</span><span class="cc">${esc(t.corr_k)}</span><span></span></div>
         ${lights.map((l) => this._lightRow(l)).join("")}</div>
        ${(g.card.paused || []).length > 1 ? `<div class="row2"><button class="btn sm" data-act="resume-all">${esc(t.resume_all)}</button></div>` : ""}`,
       {
         sub: tb != null ? `${esc(t.vs_target)}: ${Math.round(tb)} % · ${tk} K` : "",
-        more: `<div class="hint">${esc(t.corr_hint)}</div>`,
         adv: `<div class="grid">
             ${this._num("tolerance_brightness", t.tol_b, s.tolerance_brightness, 1, 20, 1, "%")}
             ${this._num("tolerance_mired", t.tol_m, s.tolerance_mired, 2, 60, 1, "mired")}
@@ -2070,6 +2220,13 @@ class RytmPanel extends HTMLElement {
         ${hasCorr ? `<button class="btn sm cc" data-act="reset" title="${esc(t.reset)}">↺</button>` : ""}
         ${l.paused ? `<button class="btn sm" data-act="resume">${esc(t.resume)}</button>` : l.on ? `<button class="btn sm" data-act="pause">${esc(t.pause)}</button>` : ""}
       </span>
+      <div class="ls"><label><input type="checkbox" data-own ${l.sleep ? "checked" : ""}>☾ ${esc(t.own_sleep)}</label>
+        ${l.sleep ? [["brightness", t.corr_b_l, 1, 100, 1, "%"], ["kelvin", t.corr_k_l, 2000, 6500, 50, "K"]]
+          .map(([key, lab, lo, hi, step, unit]) => {
+            const v = l.sleep[key] ?? this.group.settings[`sleep_${key}`];
+            return `<span class="sl"><input type="range" data-ls="${key}" data-unit="${unit}" aria-label="${esc(`${l.name}: ${t.sleep}, ${lab}`)}" min="${lo}" max="${hi}" step="${step}" value="${v}"><span class="sub">${esc(lab)} <span data-lsout="${key}">${v} ${unit}</span></span></span>`;
+          })
+          .join("") : ""}</div>
     </div>`;
   }
 
@@ -2146,7 +2303,6 @@ class RytmPanel extends HTMLElement {
         const key = d.dataset.det;
         if (this._isOpen(key) === d.open) return;
         this._setOpen(key, d.open);
-        if (key === "more-lights") this._root.querySelector(".lights")?.classList.toggle("withcorr", d.open);
         if (d.querySelector("canvas") && d.open) this._render();
       }),
     );
@@ -2204,6 +2360,17 @@ class RytmPanel extends HTMLElement {
           this._ws({ type: "rytm/correction", group_id: g.id, entity_id: id, [key]: Number(inp.value) }, t.saved);
         });
       });
+      const sleepWs = (values) => this._ws({ type: "rytm/sleep_light", group_id: g.id, entity_id: id, ...values }, t.saved);
+      row.querySelector("[data-own]").addEventListener("change", (e) => {
+        const gs = g.settings;
+        sleepWs(e.target.checked ? { brightness: gs.sleep_brightness, kelvin: gs.sleep_kelvin } : { brightness: null, kelvin: null });
+      });
+      row.querySelectorAll("[data-ls]").forEach((inp) => {
+        const out = row.querySelector(`[data-lsout="${inp.dataset.ls}"]`);
+        holdWhileDragging(inp, busy);
+        inp.addEventListener("input", () => (out.textContent = `${inp.value} ${inp.dataset.unit}`));
+        inp.addEventListener("change", () => sleepWs({ [inp.dataset.ls]: Number(inp.value) }));
+      });
       row.querySelector('[data-act="reset"]')?.addEventListener("click", () =>
         this._ws({ type: "rytm/correction", group_id: g.id, entity_id: id, brightness: 100, kelvin: 0 }, t.saved),
       );
@@ -2256,6 +2423,8 @@ class RytmPanel extends HTMLElement {
     const commit = (ch) => this._update(ch);
     const curve = $("#curve");
     if (visible(curve)) this._widgets.push(new CurveEditor(curve, { group: g, tz: this._data.time_zone, t, onCommit: commit, busy }));
+    const plan = $("#plan");
+    if (visible(plan)) this._widgets.push(new PlanChart(plan, { group: g, tz: this._data.time_zone }));
     const kbar = $("#kbar");
     if (visible(kbar)) this._widgets.push(new KelvinBar(kbar, { lo: g.settings.kelvin_min, hi: g.settings.kelvin_max, onCommit: commit, busy, t }));
     const pad = $("#pad");

@@ -7,7 +7,7 @@
  *   entity: sensor.salon_faza_dnia
  */
 
-const RYTM_VERSION = "0.9.0";
+const RYTM_VERSION = "0.10.0";
 
 const I18N = {
   pl: {
@@ -152,6 +152,10 @@ const hhmm = (m) => {
 
 const DEFAULT_VIEW = { yaw: 0.45, pitch: 0.32 };
 const BOX = { X: 1.7, Z: 0.75, D: 6 };
+
+/* Doba tak, jak zobaczą ją światła (tryb + godziny snu); starsza integracja ma tylko krzywą. */
+const dayPlan = (a) => (Array.isArray(a.plan) && a.plan.length ? a.plan : a.curve);
+const SLEEP_C = [105, 135, 235];
 
 class Rytm3DCard extends HTMLElement {
   static getStubConfig(hass) {
@@ -402,7 +406,7 @@ class Rytm3DCard extends HTMLElement {
     });
 
     /* --- zakres osi barwy --- */
-    const ks = a.curve.map((p) => p[2]);
+    const ks = dayPlan(a).concat(a.curve).map((p) => p[2]);
     if (a.target_kelvin) ks.push(a.target_kelvin);
     lights.forEach((l) => l.k && ks.push(l.k));
     let kLo = Math.floor((Math.min(...ks) - 100) / 500) * 500;
@@ -520,6 +524,16 @@ class Rytm3DCard extends HTMLElement {
     };
     band(mRS, mRE, riseC);
     band(mFS, mFE, fallC);
+    for (const w of a.sleep_windows || []) {
+      band(w.start, w.end, SLEEP_C);
+      const x1 = Math.max(0, w.start);
+      const x2 = Math.min(1440, w.end);
+      if (x2 <= x1) continue;
+      poly([P(wx(x1), 0, Z), P(wx(x2), 0, Z), P(wx(x2), 1, Z), P(wx(x1), 1, Z)], rgb(SLEEP_C, 0.13));
+      const mid = P(wx((x1 + x2) / 2), 0.86, Z);
+      label(mid, "☾", "center", rgb(SLEEP_C), 14);
+      this._hits.push({ x: mid[0], y: mid[1], prio: 25, text: `${t(hass, "mode_sleep")}${w.forced ? "" : ` ${hhmm(w.start)}–${hhmm(w.end)}`}` });
+    }
 
     /* --- efektywny wschód / zachód --- */
     const sunEvent = (iso, color, txt) => {
@@ -535,8 +549,8 @@ class Rytm3DCard extends HTMLElement {
     sunEvent(a.sunset, fallC, t(hass, "sunset"));
 
     /* --- krzywa i jej rzuty --- */
-    const curve = a.curve.filter((p) => p[0] >= 0 && p[0] <= 1440);
-    const faded = source !== "sun";
+    const curve = dayPlan(a).filter((p) => p[0] >= 0 && p[0] <= 1440);
+    const faded = source === "off" || (!a.plan && source !== "sun");
     line(curve.map(([m, , k]) => P(wx(m), 0, wz(k))), "rgba(127,127,127,0.45)", 1.2);
     line(curve.map(([m, b]) => P(wx(m), wy(b), Z)), "rgba(127,127,127,0.45)", 1.2);
     const pts = curve.map(([m, b, k]) => P(wx(m), wy(b), wz(k)));
@@ -1040,10 +1054,23 @@ class RytmCard extends HTMLElement {
     band(isoMinutes(a.rise_start, tz), isoMinutes(a.rise_end, tz, day), [235, 140, 30]);
     band(isoMinutes(a.fall_start, tz, day), isoMinutes(a.fall_end, tz, day), [130, 95, 220]);
 
-    const curve = a.curve.filter((p) => p[0] >= 0 && p[0] <= 1440);
+    for (const w of a.sleep_windows || []) {
+      band(w.start, w.end, SLEEP_C);
+      const x1 = Math.max(0, w.start);
+      const x2 = Math.min(1440, w.end);
+      if (X(x2) - X(x1) < 14) continue;
+      ctx.fillStyle = rgb(SLEEP_C);
+      ctx.font = "13px Roboto, Noto, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      ctx.fillText("☾", X((x1 + x2) / 2), pad.t + 2);
+    }
+
+    const curve = dayPlan(a).filter((p) => p[0] >= 0 && p[0] <= 1440);
+    const live = source !== "off" && (!!a.plan || source === "sun");
     // wypełnienie pod krzywą gradientem barwy
     const grad = ctx.createLinearGradient(X(0), 0, X(1440), 0);
-    curve.forEach(([m, , k]) => grad.addColorStop(m / 1440, rgb(kelvinRgb(k), source === "sun" ? 0.35 : 0.12)));
+    curve.forEach(([m, , k]) => grad.addColorStop(m / 1440, rgb(kelvinRgb(k), live ? 0.35 : 0.12)));
     ctx.beginPath();
     ctx.moveTo(X(curve[0][0]), Y(0));
     curve.forEach(([m, b]) => ctx.lineTo(X(m), Y(b)));
@@ -1051,7 +1078,7 @@ class RytmCard extends HTMLElement {
     ctx.closePath();
     ctx.fillStyle = grad;
     ctx.fill();
-    ctx.globalAlpha = source === "sun" ? 1 : 0.35;
+    ctx.globalAlpha = live ? 1 : 0.35;
     ctx.lineWidth = 2.5;
     ctx.lineJoin = "round";
     for (let i = 1; i < curve.length; i++) {
@@ -1065,7 +1092,7 @@ class RytmCard extends HTMLElement {
 
     const tb = a.target_brightness;
     const tk = a.target_kelvin;
-    if (source !== "sun" && source !== "off" && tb != null) {
+    if (!live && source !== "off" && tb != null) {
       ctx.setLineDash([6, 4]);
       ctx.strokeStyle = rgb(kelvinRgb(tk));
       ctx.lineWidth = 2;

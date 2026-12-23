@@ -23,6 +23,7 @@ from .const import (
     S_LATITUDE,
     S_LONGITUDE,
     S_SLEEP_BRIGHTNESS,
+    S_SLEEP_FADE,
     S_SLEEP_KELVIN,
     S_MANUAL_BRIGHTNESS,
     S_MANUAL_KELVIN,
@@ -82,6 +83,7 @@ DESCRIPTIONS: tuple[RytmNumberDescription, ...] = (
     _desc("fall_duration", S_FALL_MINUTES, 0, 240, 5, UnitOfTime.MINUTES, NumberMode.BOX),
     _desc("sleep_brightness", S_SLEEP_BRIGHTNESS, 1, 100, 1, PERCENTAGE),
     _desc("sleep_color_temp", S_SLEEP_KELVIN, 2000, 6500, 50, KELVIN),
+    _desc("sleep_fade", S_SLEEP_FADE, 0, 120, 5, UnitOfTime.MINUTES, NumberMode.BOX),
     _desc("latitude", S_LATITUDE, -90, 90, 0.0001, DEGREE, NumberMode.BOX, integer=False),
     _desc("longitude", S_LONGITUDE, -180, 180, 0.0001, DEGREE, NumberMode.BOX, integer=False),
 )

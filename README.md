@@ -23,13 +23,34 @@ Wymaga Home Assistant 2025.12 lub nowszego.
 | Słońce (dom) | Krzywa wg wschodu i zachodu słońca w lokalizacji Home Assistant. |
 | Słońce (inna strefa) | Krzywa wg wschodu i zachodu w wybranej strefie (`zone.*`) albo we własnych współrzędnych. Liczony jest **faktyczny moment**: zachód tam o 21:00 czasu polskiego oznacza zachód o 21:00 u Ciebie. |
 
-**Sen** to osobny przełącznik. Gdy jest włączony, każdy aktywny tryb ustawia stałe wartości snu
-(domyślnie 3 % i 2000 K). W trybie Wyłączony nie robi nic.
+**Sen** działa w każdym aktywnym trybie i ustawia przygaszone wartości na noc (domyślnie 3 % i 2000 K).
+W trybie Wyłączony nie robi nic. Zobacz [Godziny snu](#godziny-snu).
 
 **Kształt krzywej**: liniowy albo łagodny (wolny start i koniec przejścia).
 
 **Co sterować**: jasność i barwa, tylko jasność albo tylko barwa. Rytm nie rusza tego, czym nie steruje,
 i nie traktuje zmian w tym zakresie jako przejęcia.
+
+## Godziny snu
+
+Po włączeniu **Godzin snu** Sen włącza się i wyłącza sam:
+
+- **początek i koniec snu** (domyślnie 22:30–06:30, noc może przechodzić przez północ),
+- **przejście** (domyślnie 30 min): światła dochodzą do wartości snu przed jego początkiem,
+  a po końcu wracają do zwykłego rytmu. 0 = zmiana od razu, przy najbliższej aktualizacji.
+
+Przełącznik **Sen** działa obok harmonogramu:
+
+- włączony wcześniej wieczorem trwa do najbliższego końca snu,
+- wyłączony w godzinach snu pomija tylko tę noc; ponowne włączenie cofa pominięcie,
+- bez harmonogramu działa jak dotąd: od włączenia do wyłączenia.
+
+Wykresy pokazują godziny snu i światło w ciągu doby razem ze snem. Przy planie **Zmiana strefy** godziny snu
+przesuwają się tak jak limity dnia (opcja „Przesuwaj limity dnia razem z planem”).
+Rytm steruje tylko świecącymi światłami, więc Sen niczego nie zapala.
+
+Każde światło może mieć **własne wartości snu**. Zastępują one wspólne wartości, a korekta światła
+ich nie zmienia.
 
 ## Krzywa słońca
 
@@ -61,7 +82,7 @@ Każde światło w grupie może mieć własną korektę względem celu Rytmu, be
 - **mnożnik jasności** 30–150 % (100 % = bez zmian, 70 % = o 30 % ciemniej), wynik przycinany do 1–100 %,
 - **przesunięcie barwy** −1000…+1000 K, przycinane do zakresu żarówki.
 
-Korekty działają we wszystkich trybach, także w trybie Sen. Wykrywanie przejęcia porównuje stan
+Korekty działają we wszystkich trybach, także w trybie Sen, jeśli światło nie ma własnych wartości snu. Wykrywanie przejęcia porównuje stan
 z wartością po korekcie. Lepiej przyciemniać jaśniejsze światła niż rozjaśniać słabsze, bo przy 100 %
 grupy mnożnik powyżej 100 % nic już nie zmieni.
 
@@ -79,8 +100,8 @@ wszystkim światłom grupy. Korekty ustawisz też suwakami w panelu sterowania.
 ## Encje (na grupę)
 
 Przełącznik Rytm, tryb, ręczna jasność i barwa, jasność i barwa min/max, offsety, limity godzin,
-czasy narastania i opadania, aktualna jasność i barwa (z atrybutami min, max, pozycja),
-faza dnia (atrybut `curve` z punktami doby), efektywny wschód i zachód, wstrzymane światła,
+czasy narastania i opadania, Sen, godziny snu z początkiem, końcem i przejściem, aktualna jasność i barwa (z atrybutami min, max, pozycja),
+faza dnia (atrybuty `curve` z krzywą słońca i `plan` z dobą razem ze snem), efektywny wschód i zachód, wstrzymane światła,
 przyciski Zastosuj i Wznów.
 
 ## Usługi
@@ -117,8 +138,8 @@ bezpieczniki i powiadomienia planu podróży). Stan zwinięcia panel zapamiętuj
   - tabela pokazuje naturalny i efektywny wschód i zachód w czasie lokalnym tamtego miejsca i w czasie polskim; strefę czasową miejsca wyznacza biblioteka `tzfpy`, doinstalowywana automatycznie (gdy dla danego sprzętu jej brak, czas lokalny jest przybliżany z długości geograficznej),
   - zmiana zapisuje się dopiero przyciskiem „Zapisz lokalizację”.
 - **Tryb Ręczny**: kwadrat, w którym poziomo jest barwa, a pionowo jasność. Przeciągasz punkt, a kropki pokazują światła.
-- **Sen**: suwaki jasności i barwy z podglądem koloru.
-- **Światła i korekty**: dla każdego światła suwaki korekty jasności (×) i barwy (±K), status oraz przyciski Wstrzymaj, Wznów i ↺ (bez korekty).
+- **Sen**: suwaki jasności i barwy z podglądem koloru, godziny snu i przejście.
+- **Światła i korekty**: dla każdego światła suwaki korekty jasności (×) i barwy (±K), własne wartości snu, status oraz przyciski Wstrzymaj, Wznów i ↺ (bez korekty).
 - **Zaawansowane** (tylko administrator): interwał, przejście, osobne komendy. Zapis przeładowuje integrację.
 
 Mapa świata jest wbudowana w integrację, więc globus działa bez dostępu do internetu.

@@ -12,6 +12,9 @@
       },
       "travel_active": {
         "default": "mdi:airplane-clock"
+      },
+      "sleep_schedule": {
+        "default": "mdi:bed-clock"
       }
     },
     "select": {
@@ -85,6 +88,9 @@
       },
       "longitude": {
         "default": "mdi:longitude"
+      },
+      "sleep_fade": {
+        "default": "mdi:transition"
       }
     },
     "time": {
@@ -93,6 +99,12 @@
       },
       "earliest_sunset": {
         "default": "mdi:weather-sunset-down"
+      },
+      "sleep_start": {
+        "default": "mdi:bed-clock"
+      },
+      "sleep_end": {
+        "default": "mdi:alarm"
       }
     },
     "sensor": {

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+from bisect import bisect_left
 from collections import deque
 from collections.abc import Callable, Iterable
+from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 import logging
 import time as _time
@@ -50,7 +52,7 @@ from astral import Observer
 from astral.sun import sunrise as astral_sunrise, sunset as astral_sunset
 from homeassistant.util import dt as dt_util
 
-from . import curve, travel as travel_mod
+from . import curve, sleep as sleep_mod, travel as travel_mod
 from .const import (
     ACTIVE_MODES,
     CONF_INTERVAL,
@@ -78,7 +80,14 @@ from .const import (
     S_SHAPE,
     S_SLEEP,
     S_SLEEP_BRIGHTNESS,
+    S_SLEEP_END,
+    S_SLEEP_FADE,
     S_SLEEP_KELVIN,
+    S_SLEEP_LIGHTS,
+    S_SLEEP_SCHEDULE,
+    S_SLEEP_SINCE,
+    S_SLEEP_SKIP,
+    S_SLEEP_START,
     S_ZONE,
     SUN_MODES,
     ZONE_COORDINATES,
@@ -253,7 +262,24 @@ class GroupController:
 
     @callback
     def async_set_sleep(self, enabled: bool) -> None:
-        """Przełącznik Sen."""
+        """Przełącznik Sen.
+
+        Włączony ręcznie trwa do wyłączenia, a przy harmonogramie do najbliższego
+        końca snu. Wyłączenie w godzinach snu pomija tylko bieżącą noc.
+        """
+        now = dt_util.utcnow()
+        s = self.settings
+        if enabled:
+            s[S_SLEEP_SKIP] = None
+            if self.sleep:
+                self.async_set_setting(S_SLEEP, s[S_SLEEP])
+                return
+            s[S_SLEEP_SINCE] = now.isoformat()
+        else:
+            s[S_SLEEP_SINCE] = None
+            for window in self._scheduled_sleep(now):
+                if window.touches(now):
+                    s[S_SLEEP_SKIP] = window.end.isoformat()
         self.async_set_setting(S_SLEEP, bool(enabled))
 
     @callback
@@ -268,7 +294,11 @@ class GroupController:
     @callback
     def async_set_setting(self, key: str, value: Any) -> None:
         """Zmień ustawienie i od razu zastosuj do świecących świateł."""
+        self._expire_sleep()
         self.settings[key] = value
+        if key == S_SLEEP_SCHEDULE and value and self.settings[S_SLEEP]:
+            # Sen włączony wcześniej „na stałe” kończy się teraz z harmonogramem
+            self.settings[S_SLEEP_SINCE] = dt_util.utcnow().isoformat()
         self._window_cache = {}
         self._store.async_save()
         self._notify()
@@ -291,8 +321,71 @@ class GroupController:
 
     @property
     def sleep(self) -> bool:
-        """Czy włączony jest tryb Sen."""
-        return bool(self.settings.get(S_SLEEP))
+        """Czy trwa teraz Sen (włączony ręcznie albo według godzin)."""
+        now = dt_util.utcnow()
+        return any(w.contains(now) for w in self.sleep_windows(now))
+
+    def _scheduled_sleep(
+        self, around: datetime, with_skipped: bool = True
+    ) -> list[sleep_mod.SleepWindow]:
+        """Okna snu z harmonogramu wokół podanej chwili."""
+        s = self.settings
+        if not s.get(S_SLEEP_SCHEDULE):
+            return []
+        tz = dt_util.get_default_time_zone()
+        start, end = _parse_time(s[S_SLEEP_START]), _parse_time(s[S_SLEEP_END])
+        ev = self._travel_eval() if self.mode in SUN_MODES else None
+        if ev is not None and not ev.plan.get("shift_limits", True):
+            ev = None
+        day = dt_util.as_local(around).date()
+        result = []
+        for offset in range(-2, 3):
+            window = sleep_mod.scheduled_window(
+                day + timedelta(days=offset), tz, start, end, s[S_SLEEP_FADE]
+            )
+            if window is None:
+                continue
+            if ev is not None:
+                # godziny snu przesuwają się z planem podróży tak jak limity dnia
+                shift = timedelta(hours=ev.shift_at(window.start))
+                window = replace(
+                    window, start=window.start + shift, end=window.end + shift
+                )
+            if not with_skipped and window.end.isoformat() == s.get(S_SLEEP_SKIP):
+                continue
+            result.append(window)
+        return result
+
+    def _forced_sleep(self) -> sleep_mod.SleepWindow | None:
+        """Okno Snu włączonego przełącznikiem."""
+        s = self.settings
+        if not s.get(S_SLEEP):
+            return None
+        far = timedelta(days=36500)
+        since = dt_util.parse_datetime(s.get(S_SLEEP_SINCE) or "")
+        if since is None:
+            now = dt_util.utcnow()
+            return sleep_mod.SleepWindow(now - far, now + far, forced=True)
+        ends = [w.end for w in self._scheduled_sleep(since) if w.end > since]
+        return sleep_mod.SleepWindow(
+            since, min(ends) if ends else since + far, forced=True
+        )
+
+    def sleep_windows(self, around: datetime) -> list[sleep_mod.SleepWindow]:
+        """Wszystkie okna snu wokół podanej chwili (bez pominiętych)."""
+        windows = self._scheduled_sleep(around, with_skipped=False)
+        if (forced := self._forced_sleep()) is not None:
+            windows.append(forced)
+        return windows
+
+    @callback
+    def _expire_sleep(self) -> None:
+        """Skasuj ręczny Sen, który zakończył się razem z harmonogramem."""
+        forced = self._forced_sleep()
+        if forced is not None and forced.end <= dt_util.utcnow():
+            self.settings[S_SLEEP] = False
+            self.settings[S_SLEEP_SINCE] = None
+            self._store.async_save()
 
     @property
     def control(self) -> str:
@@ -345,6 +438,38 @@ class GroupController:
             else:
                 corrections[eid] = corr
         self.async_set_setting(S_CORRECTIONS, corrections)
+
+    # ------------------------------------------------------- sen: osobne światła
+    def sleep_values(self, entity_id: str) -> tuple[float, int]:
+        """Wartości snu światła: własne albo wspólne z korektą."""
+        s = self.settings
+        brightness, kelvin = self.corrected(
+            entity_id, float(s[S_SLEEP_BRIGHTNESS]), int(s[S_SLEEP_KELVIN])
+        )
+        own = s.get(S_SLEEP_LIGHTS, {}).get(entity_id, {})
+        return (
+            float(own.get(CORR_BRIGHTNESS, brightness)),
+            int(own.get(CORR_KELVIN, kelvin)),
+        )
+
+    @callback
+    def async_set_sleep_light(
+        self, lights: Iterable[str], values: dict[str, float | None]
+    ) -> None:
+        """Własne wartości snu wybranych świateł (None = wróć do wspólnych)."""
+        own = dict(self.settings.get(S_SLEEP_LIGHTS, {}))
+        for eid in set(lights) & set(self.lights):
+            item = dict(own.get(eid, {}))
+            for key, value in values.items():
+                if value is None:
+                    item.pop(key, None)
+                else:
+                    item[key] = int(value)
+            if item:
+                own[eid] = item
+            else:
+                own.pop(eid, None)
+        self.async_set_setting(S_SLEEP_LIGHTS, own)
 
     # ------------------------------------------------------------- lokalizacja
     def location(self) -> tuple[float, float, str | None]:
@@ -516,18 +641,13 @@ class GroupController:
             float(s[S_KELVIN_MAX]),
         )
 
-    def target(self, now: datetime | None = None) -> tuple[float, int] | None:
-        """Wartości, które Rytm chce teraz ustawić (None = tryb wyłączony)."""
+    def _base_target(self, now: datetime | None = None) -> tuple[float, int] | None:
+        """Wartości bieżącego trybu, bez snu (None = Rytm nie steruje)."""
         if not self.active:
             return None
         ev = self._travel_eval()
         if ev is not None and ev.suspends(now or dt_util.now()):
             return None
-        if self.sleep:
-            return (
-                float(self.settings[S_SLEEP_BRIGHTNESS]),
-                int(self.settings[S_SLEEP_KELVIN]),
-            )
         if self.mode == MODE_MANUAL:
             return (
                 float(self.settings[S_MANUAL_BRIGHTNESS]),
@@ -536,6 +656,115 @@ class GroupController:
         if self.mode in SUN_MODES:
             return self.sun_values(now)
         return None
+
+    def sleep_weight(self, now: datetime | None = None) -> float:
+        """Udział wartości snu 0..1."""
+        now = now or dt_util.utcnow()
+        return sleep_mod.weight(now, self.sleep_windows(now), self.settings[S_SHAPE])
+
+    def target(self, now: datetime | None = None) -> tuple[float, int] | None:
+        """Wartości, które Rytm chce teraz ustawić (None = tryb wyłączony)."""
+        base = self._base_target(now)
+        if base is None:
+            return None
+        s = self.settings
+        return sleep_mod.blend(
+            base,
+            (float(s[S_SLEEP_BRIGHTNESS]), int(s[S_SLEEP_KELVIN])),
+            self.sleep_weight(now),
+        )
+
+    def light_target(
+        self, entity_id: str, now: datetime | None = None
+    ) -> tuple[float, int] | None:
+        """Cel jednego światła: z jego korektą i jego wartościami snu."""
+        base = self._base_target(now)
+        if base is None:
+            return None
+        return sleep_mod.blend(
+            self.corrected(entity_id, *base),
+            self.sleep_values(entity_id),
+            self.sleep_weight(now),
+        )
+
+    def day_plan_points(
+        self, points: list[list[float]], windows: list[sleep_mod.SleepWindow]
+    ) -> list[list[float]]:
+        """Dzisiejsza doba tak, jak zobaczą ją światła: tryb i godziny snu."""
+        s = self.settings
+        midnight = dt_util.start_of_local_day()
+        fixed = (
+            (float(s[S_MANUAL_BRIGHTNESS]), int(s[S_MANUAL_KELVIN]))
+            if self.mode == MODE_MANUAL
+            else None
+        )
+        known = {float(p[0]): (p[1], p[2]) for p in points}
+        minutes = set(known)
+        for w in windows:
+            first = (w.start - midnight).total_seconds() / 60
+            last = (w.end - midnight).total_seconds() / 60
+            edges = [first - 0.1, first, last - 0.1, last]
+            edges += [first - w.fade_in * i / 6 for i in range(1, 7)]
+            edges += [last + w.fade_out * i / 6 for i in range(1, 7)]
+            minutes.update(round(m, 1) for m in edges if 0 <= m <= 1440)
+        order = sorted(known)
+        sleep = (float(s[S_SLEEP_BRIGHTNESS]), int(s[S_SLEEP_KELVIN]))
+        result = []
+        for minute in sorted(minutes):
+            if fixed is not None:
+                base = fixed
+            elif minute in known:
+                base = known[minute]
+            else:
+                i = bisect_left(order, minute)
+                m1, m2 = order[max(i - 1, 0)], order[min(i, len(order) - 1)]
+                part = 0.0 if m2 == m1 else (minute - m1) / (m2 - m1)
+                base = sleep_mod.blend(known[m1], known[m2], part)
+            moment = midnight + timedelta(minutes=minute)
+            b, k = sleep_mod.blend(
+                base, sleep, sleep_mod.weight(moment, windows, s[S_SHAPE])
+            )
+            result.append([minute, round(b, 1), k])
+        return result
+
+    def sleep_card(self, windows: list[sleep_mod.SleepWindow]) -> dict[str, Any]:
+        """Dane o śnie dla wykresów (okna w minutach od północy)."""
+        s = self.settings
+        midnight = dt_util.start_of_local_day()
+        spans = []
+        for w in windows:
+            first = (w.start - midnight).total_seconds() / 60
+            last = (w.end - midnight).total_seconds() / 60
+            if last + w.fade_out <= 0 or first - w.fade_in >= 1440:
+                continue
+            spans.append(
+                {
+                    "start": round(max(first, -1440), 1),
+                    "end": round(min(last, 2880), 1),
+                    "fade_in": w.fade_in,
+                    "fade_out": w.fade_out,
+                    "forced": w.forced,
+                }
+            )
+        now = dt_util.utcnow()
+        return {
+            "sleep": self.sleep,
+            "sleep_schedule": bool(s[S_SLEEP_SCHEDULE]),
+            "sleep_start": str(s[S_SLEEP_START])[:5],
+            "sleep_end": str(s[S_SLEEP_END])[:5],
+            "sleep_brightness": s[S_SLEEP_BRIGHTNESS],
+            "sleep_kelvin": s[S_SLEEP_KELVIN],
+            "sleep_skipped": any(
+                w.touches(now) and w.end.isoformat() == s.get(S_SLEEP_SKIP)
+                for w in self._scheduled_sleep(now)
+            ),
+            "sleep_windows": spans,
+            "sleep_lights": {
+                eid: dict(own)
+                for eid, own in s.get(S_SLEEP_LIGHTS, {}).items()
+                if eid in self.lights
+            },
+        }
 
     def day_curve(self) -> list[list[float]]:
         """Punkty krzywej dzisiejszej doby (dla wykresów)."""
@@ -568,8 +797,11 @@ class GroupController:
         w = self.window(now)
         s = self.settings
         tgt = self.target(now)
+        points = self.day_curve()
+        windows = self.sleep_windows(now)
         return {
             "group": self.name,
+            "group_id": self.subentry_id,
             "mode": self.mode,
             "target_source": self.target_source(),
             "target_brightness": None if tgt is None else round(tgt[0], 1),
@@ -584,7 +816,7 @@ class GroupController:
             "rise_end": w.rise_end.isoformat(),
             "fall_start": w.fall_start.isoformat(),
             "fall_end": w.fall_end.isoformat(),
-            "sleep": self.sleep,
+            **self.sleep_card(windows),
             "shape": s[S_SHAPE],
             "control": self.control,
             "location": list(self.location()[:2]),
@@ -599,7 +831,8 @@ class GroupController:
             ),
             "lights": list(self.lights),
             "paused": sorted(self.paused),
-            "curve": self.day_curve(),
+            "curve": points,
+            "plan": self.day_plan_points(points, windows),
         }
 
     # ------------------------------------------------------------- wstrzymanie
@@ -668,10 +901,8 @@ class GroupController:
 
         Nigdy nie włącza zgaszonych świateł.
         """
-        tgt = self.target()
-        if tgt is None:
+        if self.target() is None:
             return
-        brightness_pct, kelvin = tgt
         if transition is None:
             transition = self.transition
         candidates = self.lights if lights is None else list(lights)
@@ -684,8 +915,9 @@ class GroupController:
             return
         await asyncio.gather(
             *(
-                self._async_send(eid, brightness_pct, kelvin, transition, force)
+                self._async_send(eid, *values, transition, force)
                 for eid in ids
+                if (values := self.light_target(eid)) is not None
             )
         )
 
@@ -704,7 +936,6 @@ class GroupController:
         state = self.hass.states.get(entity_id)
         if state is None or state.state != STATE_ON:
             return
-        brightness_pct, kelvin = self.corrected(entity_id, brightness_pct, kelvin)
         attrs = state.attributes
         modes = attrs.get(ATTR_SUPPORTED_COLOR_MODES) or []
 
@@ -776,6 +1007,7 @@ class GroupController:
 
     # ---------------------------------------------------------------- zdarzenia
     async def _on_tick(self, _now: datetime) -> None:
+        self._expire_sleep()
         self._notify()
         await self.async_apply()
 

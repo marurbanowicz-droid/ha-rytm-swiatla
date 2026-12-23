@@ -74,6 +74,9 @@
       },
       "travel_active": {
         "name": "Plan zmiany strefy"
+      },
+      "sleep_schedule": {
+        "name": "Godziny snu"
       }
     },
     "select": {
@@ -155,6 +158,9 @@
       },
       "longitude": {
         "name": "Długość geograficzna"
+      },
+      "sleep_fade": {
+        "name": "Przejście snu"
       }
     },
     "time": {
@@ -163,6 +169,12 @@
       },
       "earliest_sunset": {
         "name": "Najwcześniejszy zachód"
+      },
+      "sleep_start": {
+        "name": "Początek snu"
+      },
+      "sleep_end": {
+        "name": "Koniec snu"
       }
     },
     "sensor": {

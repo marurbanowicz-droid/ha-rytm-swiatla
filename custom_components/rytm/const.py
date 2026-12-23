@@ -69,6 +69,13 @@ S_LONGITUDE: Final = "longitude"
 S_SLEEP: Final = "sleep"
 S_SLEEP_BRIGHTNESS: Final = "sleep_brightness"
 S_SLEEP_KELVIN: Final = "sleep_kelvin"
+S_SLEEP_SINCE: Final = "sleep_since"  # kiedy włączono Sen przełącznikiem (ISO)
+S_SLEEP_SKIP: Final = "sleep_skip"  # koniec pominiętego okna snu (ISO)
+S_SLEEP_SCHEDULE: Final = "sleep_schedule"  # czy Sen włącza się według godzin
+S_SLEEP_START: Final = "sleep_start"
+S_SLEEP_END: Final = "sleep_end"
+S_SLEEP_FADE: Final = "sleep_fade"  # min – przed początkiem i po końcu snu
+S_SLEEP_LIGHTS: Final = "sleep_lights"  # {entity_id: {"brightness": %, "kelvin": K}}
 S_SHAPE: Final = "shape"
 S_CONTROL: Final = "control"
 S_TOL_BRIGHTNESS: Final = "tolerance_brightness"  # % jasności
@@ -105,6 +112,13 @@ DEFAULT_SETTINGS: Final[dict] = {
     S_SLEEP: False,
     S_SLEEP_BRIGHTNESS: 3,
     S_SLEEP_KELVIN: 2000,
+    S_SLEEP_SINCE: None,
+    S_SLEEP_SKIP: None,
+    S_SLEEP_SCHEDULE: False,
+    S_SLEEP_START: "22:30:00",
+    S_SLEEP_END: "06:30:00",
+    S_SLEEP_FADE: 30,
+    S_SLEEP_LIGHTS: {},
     S_SHAPE: SHAPE_LINEAR,
     S_CONTROL: CONTROL_BOTH,
     S_CORRECTIONS: {},

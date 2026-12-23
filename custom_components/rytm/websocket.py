@@ -42,7 +42,11 @@ from .const import (
     S_RISE_MINUTES,
     S_SHAPE,
     S_SLEEP_BRIGHTNESS,
+    S_SLEEP_END,
+    S_SLEEP_FADE,
     S_SLEEP_KELVIN,
+    S_SLEEP_SCHEDULE,
+    S_SLEEP_START,
     S_SUNRISE_OFFSET,
     S_SUNSET_OFFSET,
     S_TOL_BRIGHTNESS,
@@ -73,7 +77,11 @@ SETTING_KEYS = (
     S_RISE_MINUTES,
     S_FALL_MINUTES,
     S_SLEEP_BRIGHTNESS,
+    S_SLEEP_END,
+    S_SLEEP_FADE,
     S_SLEEP_KELVIN,
+    S_SLEEP_SCHEDULE,
+    S_SLEEP_START,
     S_SHAPE,
     S_CONTROL,
     S_ZONE,
@@ -121,6 +129,10 @@ SETTINGS_SCHEMA = vol.Schema(
         vol.Optional(S_FALL_MINUTES): _int(0, 240),
         vol.Optional(S_SLEEP_BRIGHTNESS): _int(1, 100),
         vol.Optional(S_SLEEP_KELVIN): _int(2000, 6500),
+        vol.Optional(S_SLEEP_SCHEDULE): cv.boolean,
+        vol.Optional(S_SLEEP_START): _time_str,
+        vol.Optional(S_SLEEP_END): _time_str,
+        vol.Optional(S_SLEEP_FADE): _int(0, 120),
         vol.Optional(S_SHAPE): vol.In(SHAPES),
         vol.Optional(S_CONTROL): vol.In(CONTROLS),
         vol.Optional(S_ZONE): _zone,
@@ -146,6 +158,7 @@ def async_register(hass: HomeAssistant) -> None:
         ws_groups,
         ws_update,
         ws_correction,
+        ws_sleep_light,
         ws_pause,
         ws_resume,
         ws_config,
@@ -297,6 +310,26 @@ def ws_correction(hass: HomeAssistant, connection, msg) -> None:
         return
     controller.async_set_correction(
         msg["entity_id"], brightness=msg.get("brightness"), kelvin=msg.get("kelvin")
+    )
+    connection.send_result(msg["id"], _group_payload(hass, controller))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "rytm/sleep_light",
+        vol.Required("group_id"): str,
+        vol.Required("entity_id"): cv.entity_ids,
+        vol.Optional("brightness"): vol.Any(None, _int(1, 100)),
+        vol.Optional("kelvin"): vol.Any(None, _int(2000, 6500)),
+    }
+)
+@callback
+def ws_sleep_light(hass: HomeAssistant, connection, msg) -> None:
+    """Własne wartości snu świateł (null = wspólne wartości grupy)."""
+    if (controller := _get(hass, connection, msg)) is None:
+        return
+    controller.async_set_sleep_light(
+        msg["entity_id"], {k: msg[k] for k in ("brightness", "kelvin") if k in msg}
     )
     connection.send_result(msg["id"], _group_payload(hass, controller))
 

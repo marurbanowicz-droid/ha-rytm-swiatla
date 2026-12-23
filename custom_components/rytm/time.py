@@ -1,4 +1,4 @@
-"""Limity godzin: najpóźniejszy wschód, najwcześniejszy zachód."""
+"""Godziny: limity wschodu i zachodu, początek i koniec snu."""
 
 from __future__ import annotations
 
@@ -10,7 +10,12 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import RytmConfigEntry
-from .const import S_EARLIEST_SUNSET, S_LATEST_SUNRISE
+from .const import (
+    S_EARLIEST_SUNSET,
+    S_LATEST_SUNRISE,
+    S_SLEEP_END,
+    S_SLEEP_START,
+)
 from .controller import GroupController
 from .entity import RytmEntity
 
@@ -26,6 +31,8 @@ async def async_setup_entry(
             [
                 RytmTime(controller, "latest_sunrise", S_LATEST_SUNRISE),
                 RytmTime(controller, "earliest_sunset", S_EARLIEST_SUNSET),
+                RytmTime(controller, "sleep_start", S_SLEEP_START),
+                RytmTime(controller, "sleep_end", S_SLEEP_END),
             ],
             config_subentry_id=subentry_id,
         )

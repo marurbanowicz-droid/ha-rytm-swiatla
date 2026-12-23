@@ -5,10 +5,12 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.components.switch import SwitchEntity
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import RytmConfigEntry
+from .const import S_SLEEP_SCHEDULE
 from .entity import RytmEntity, RytmTravelEntity
 
 
@@ -21,7 +23,11 @@ async def async_setup_entry(
     async_add_entities([RytmTravelSwitch(entry.runtime_data.travel, "travel_active")])
     for subentry_id, controller in entry.runtime_data.groups.items():
         async_add_entities(
-            [RytmMainSwitch(controller, "enabled"), RytmSleepSwitch(controller, "sleep")],
+            [
+                RytmMainSwitch(controller, "enabled"),
+                RytmSleepSwitch(controller, "sleep"),
+                RytmSleepScheduleSwitch(controller, "sleep_schedule"),
+            ],
             config_subentry_id=subentry_id,
         )
 
@@ -58,6 +64,25 @@ class RytmSleepSwitch(RytmEntity, SwitchEntity):
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Wyłącz."""
         self.controller.async_set_sleep(False)
+
+
+class RytmSleepScheduleSwitch(RytmEntity, SwitchEntity):
+    """Sen włącza się i wyłącza sam według godzin snu."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+
+    @property
+    def is_on(self) -> bool:
+        """Czy godziny snu działają."""
+        return bool(self.controller.settings[S_SLEEP_SCHEDULE])
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Włącz."""
+        self.controller.async_set_setting(S_SLEEP_SCHEDULE, True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Wyłącz."""
+        self.controller.async_set_setting(S_SLEEP_SCHEDULE, False)
 
 
 class RytmTravelSwitch(RytmTravelEntity, SwitchEntity):

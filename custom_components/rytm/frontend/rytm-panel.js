@@ -3,7 +3,7 @@
  * Serwowany i rejestrowany przez integrację (/rytm).
  */
 
-const PANEL_VERSION = "0.10.0";
+const PANEL_VERSION = "0.11.0";
 const BASE = "/rytm_static";
 
 /* ------------------------------------------------------------------ teksty */
@@ -115,6 +115,8 @@ const TXT = {
     tol_b: "Tolerancja jasności",
     tol_m: "Tolerancja barwy",
     grace: "Margines po przejściu",
+    ret_grace: "Margines po powrocie z offline",
+    ret_hint: "Przez ten czas po powrocie światła z offline jego komunikaty nie są traktowane jako ręczna zmiana.",
     tol_hint: "Odchylenie stanu większe niż tolerancja oznacza ręczną zmianę i wstrzymuje światło. Większe wartości = mniej fałszywych wstrzymań, mniejsze = szybsza reakcja na pilota.",
     group_cfg: "Grupa",
     group_name: "Nazwa grupy",
@@ -323,6 +325,8 @@ const TXT = {
     tol_b: "Brightness tolerance",
     tol_m: "Colour tolerance",
     grace: "Grace after transition",
+    ret_grace: "Grace after coming back online",
+    ret_hint: "For this long after a light comes back online, its reports aren't treated as a manual change.",
     tol_hint: "A state deviation above the tolerance means a manual change and pauses the light. Higher = fewer false pauses, lower = faster reaction to a remote.",
     group_cfg: "Group",
     group_name: "Group name",
@@ -2149,9 +2153,10 @@ class RytmPanel extends HTMLElement {
             ${this._num("tolerance_brightness", t.tol_b, s.tolerance_brightness, 1, 20, 1, "%")}
             ${this._num("tolerance_mired", t.tol_m, s.tolerance_mired, 2, 60, 1, "mired")}
             ${this._num("transition_grace", t.grace, s.transition_grace, 0, 120, 1, "s")}
+            ${this._num("return_grace", t.ret_grace, s.return_grace, 0, 120, 1, "s")}
             ${isAdmin ? `<label class="f" style="flex-direction:row;align-items:center;gap:8px;margin-top:18px"><input type="checkbox" data-cfg="separate_commands" ${g.config.separate_commands ? "checked" : ""}>${esc(t.separate)}</label>` : ""}
           </div>
-          <div class="hint" style="margin-top:6px">${esc(t.tol_hint)}</div>
+          <div class="hint" style="margin-top:6px">${esc(t.tol_hint)} ${esc(t.ret_hint)}</div>
           ${isAdmin ? this._membersHtml(g) : ""}`,
       },
     );

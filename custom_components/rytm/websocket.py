@@ -39,6 +39,7 @@ from .const import (
     S_MANUAL_KELVIN,
     S_ON_TRANSITION,
     S_QUICK_TRANSITION,
+    S_RETURN_GRACE,
     S_RISE_MINUTES,
     S_SHAPE,
     S_SLEEP_BRIGHTNESS,
@@ -90,6 +91,7 @@ SETTING_KEYS = (
     S_TOL_BRIGHTNESS,
     S_TOL_MIRED,
     S_GRACE,
+    S_RETURN_GRACE,
     S_QUICK_TRANSITION,
     S_ON_TRANSITION,
 )
@@ -145,6 +147,7 @@ SETTINGS_SCHEMA = vol.Schema(
         vol.Optional(S_TOL_BRIGHTNESS): vol.All(vol.Coerce(float), vol.Range(1, 20)),
         vol.Optional(S_TOL_MIRED): vol.All(vol.Coerce(float), vol.Range(2, 60)),
         vol.Optional(S_GRACE): _int(0, 120),
+        vol.Optional(S_RETURN_GRACE): _int(0, 120),
         vol.Optional(S_QUICK_TRANSITION): _int(0, 30),
         vol.Optional(S_ON_TRANSITION): _int(0, 10),
     }

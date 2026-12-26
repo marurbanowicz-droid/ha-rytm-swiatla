@@ -72,6 +72,22 @@ Rytm steruje tylko świecącymi światłami. Światło zostaje **wstrzymane**, g
 Wstrzymanie znika po zgaszeniu światła albo po „Wznów”. Zwykłe włączenie bez parametrów
 nie jest przejęciem: Rytm od razu ustawia swoje wartości. „Zastosuj” nigdy nie zapala zgaszonych świateł.
 
+### Powrót światła z offline
+
+Gdy światło było niedostępne (np. bez prądu) i wraca jako **włączone**, Rytm od razu ustawia mu jasność i barwę
+na daną chwilę, z korektą, planem zmiany strefy i Snem. Jeśli po kilku sekundach światło nie potwierdzi wartości,
+Rytm ponawia komendę jeden raz. Światła, które wraca jako zgaszone, Rytm nie zapala.
+
+- Powrót z offline i restart Home Assistanta zdejmują wstrzymanie.
+- Przez 15 s po powrocie komunikaty światła nie są traktowane jako ręczna zmiana
+  (Światła i korekty → Zaawansowane → „Margines po powrocie z offline”). Ustawienie jasności lub barwy z HA
+  nadal wstrzymuje światło od razu.
+- Każdy taki powrót widać w Dzienniku Home Assistanta przy danym świetle.
+
+**ZHA** oznacza żarówkę jako niedostępną domyślnie dopiero po 2 godzinach bez kontaktu. Krótszego zaniku prądu
+Rytm może więc nie zauważyć. Czas skrócisz w opcjach integracji ZHA („Consider mains-powered devices unavailable
+after”).
+
 Znane ograniczenie IKEA: przy włączeniu żarówka na moment zapala się z poprzednią jasnością,
 a potem przechodzi na wartości Rytmu.
 

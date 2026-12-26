@@ -81,6 +81,7 @@ S_CONTROL: Final = "control"
 S_TOL_BRIGHTNESS: Final = "tolerance_brightness"  # % jasności
 S_TOL_MIRED: Final = "tolerance_mired"
 S_GRACE: Final = "transition_grace"  # s
+S_RETURN_GRACE: Final = "return_grace"  # s – po powrocie światła z offline
 S_QUICK_TRANSITION: Final = "quick_transition"  # s – po zmianie ustawień, Zastosuj, Wznów
 S_ON_TRANSITION: Final = "on_transition"  # s – przy włączeniu światła
 S_CORRECTIONS: Final = "corrections"  # {entity_id: {"brightness": %, "kelvin": K}}
@@ -125,6 +126,7 @@ DEFAULT_SETTINGS: Final[dict] = {
     S_TOL_BRIGHTNESS: 3,
     S_TOL_MIRED: 10,
     S_GRACE: 10,
+    S_RETURN_GRACE: 15,
     S_QUICK_TRANSITION: 2,
     S_ON_TRANSITION: 0,
 }
@@ -136,6 +138,7 @@ TOLERANCE_BRIGHTNESS: Final = 8  # w skali 0–255 (ok. 3%)
 TOLERANCE_MIRED: Final = 10
 TRANSITION_GRACE: Final = 10  # s po końcu przejścia, zanim oczekujemy wartości docelowej
 OWN_CONTEXTS_MAX: Final = 256
+RETURN_RETRY_DELAY: Final = 5  # s – po tym czasie sprawdzamy, czy światło przyjęło wartości
 
 # Parametry light.turn_on, które oznaczają ręczne ustawienie jasności/barwy
 BRIGHTNESS_PARAMS: Final = frozenset(

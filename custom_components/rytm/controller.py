@@ -30,12 +30,15 @@ from homeassistant.const import (
     EVENT_CALL_SERVICE,
     STATE_OFF,
     STATE_ON,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
     SUN_EVENT_SUNRISE,
     SUN_EVENT_SUNSET,
 )
 from homeassistant.core import (
     CALLBACK_TYPE,
     Context,
+    CoreState,
     Event,
     EventStateChangedData,
     HomeAssistant,
@@ -44,6 +47,7 @@ from homeassistant.core import (
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import target as target_helpers
 from homeassistant.helpers.event import (
+    async_call_later,
     async_track_state_change_event,
     async_track_time_interval,
 )
@@ -54,6 +58,7 @@ from homeassistant.util import dt as dt_util
 
 from . import curve, sleep as sleep_mod, travel as travel_mod
 from .const import (
+    DOMAIN,
     ACTIVE_MODES,
     CONF_INTERVAL,
     CONF_LIGHTS,
@@ -107,7 +112,9 @@ from .const import (
     S_RISE_MINUTES,
     S_SUNRISE_OFFSET,
     S_SUNSET_OFFSET,
+    RETURN_RETRY_DELAY,
     S_GRACE,
+    S_RETURN_GRACE,
     S_ON_TRANSITION,
     S_QUICK_TRANSITION,
     S_TOL_BRIGHTNESS,
@@ -125,6 +132,9 @@ _LOGGER = logging.getLogger(__name__)
 
 # Przejście przy reakcji na zmianę ustawień / Zastosuj / Wznów
 QUICK_TRANSITION = 2  # wartość domyślna; właściwa w ustawieniach grupy
+
+# Światło offline (np. bez prądu, w trakcie startu HA)
+_OFFLINE_STATES = (STATE_UNAVAILABLE, STATE_UNKNOWN)
 
 _COLOR_MODES_NOT_CT = {
     ColorMode.HS,
@@ -178,6 +188,9 @@ class GroupController:
         )
 
         self._expect: dict[str, Expectation] = {}
+        # Powrót z offline: do kiedy ignorować odchylenia i zaplanowane sprawdzenia
+        self._settle_until: dict[str, float] = {}
+        self._return_checks: dict[str, CALLBACK_TYPE] = {}
         self._own_queue: deque[str] = deque()
         self._own_set: set[str] = set()
         self._listeners: list[CALLBACK_TYPE] = []
@@ -208,9 +221,17 @@ class GroupController:
                 name=f"rytm {self.name}",
             )
         )
+        starting = self.hass.state is not CoreState.running
+        if starting:
+            # Start HA = powrót świateł z offline: bez wstrzymań, z marginesem
+            if self.paused:
+                self.paused.clear()
+                self._save_paused()
+            for entity_id in self.lights:
+                self._begin_settle(entity_id)
         self.entry.async_create_task(
             self.hass,
-            self.async_apply(transition=self.quick_transition),
+            self.async_apply(transition=self.quick_transition, force=starting),
             f"rytm start {self.name}",
             eager_start=False,
         )
@@ -220,6 +241,8 @@ class GroupController:
         """Odłącz wszystko."""
         while self._unsubs:
             self._unsubs.pop()()
+        for entity_id in list(self._return_checks):
+            self._cancel_return_check(entity_id)
 
     # ------------------------------------------------------------- słuchacze
     @callback
@@ -1005,6 +1028,103 @@ class GroupController:
                 _LOGGER.debug("%s: nie udało się ustawić %s: %s", self.name, entity_id, err)
                 return
 
+    # -------------------------------------------------------- powrót z offline
+    @callback
+    def _begin_settle(self, entity_id: str) -> None:
+        self._settle_until[entity_id] = self.clock() + float(
+            self.settings.get(S_RETURN_GRACE, 15)
+        )
+
+    def _settling(self, entity_id: str) -> bool:
+        until = self._settle_until.get(entity_id)
+        if until is None:
+            return False
+        if self.clock() < until:
+            return True
+        del self._settle_until[entity_id]
+        return False
+
+    @callback
+    def _cancel_return_check(self, entity_id: str) -> None:
+        if cancel := self._return_checks.pop(entity_id, None):
+            cancel()
+
+    @callback
+    def _went_offline(self, entity_id: str) -> None:
+        """Światło offline – zapomnij, czego od niego oczekiwaliśmy."""
+        self._expect.pop(entity_id, None)
+        self._settle_until.pop(entity_id, None)
+        self._cancel_return_check(entity_id)
+
+    @callback
+    def _came_back(self, entity_id: str) -> None:
+        """Światło wróciło z offline i świeci – ustaw wartości na tę chwilę."""
+        self._begin_settle(entity_id)
+        if not self.active or entity_id in self.paused:
+            return
+        _LOGGER.info("%s: %s wróciło z offline", self.name, entity_id)
+        self.hass.bus.async_fire(
+            "logbook_entry",
+            {
+                "name": "Rytm światła",
+                "message": "ustawia wartości po powrocie światła z offline",
+                "domain": DOMAIN,
+                "entity_id": entity_id,
+            },
+        )
+        transition = float(self.settings.get(S_ON_TRANSITION, 0))
+        self.entry.async_create_task(
+            self.hass,
+            self.async_apply(transition=transition, lights=[entity_id], force=True),
+            f"rytm return {entity_id}",
+        )
+
+        @callback
+        def _check(_now: datetime) -> None:
+            self._return_checks.pop(entity_id, None)
+            if self._confirmed(entity_id):
+                return
+            _LOGGER.info("%s: %s nie potwierdziło wartości, ponawiam", self.name, entity_id)
+            self.entry.async_create_task(
+                self.hass,
+                self.async_apply(transition=transition, lights=[entity_id], force=True),
+                f"rytm return retry {entity_id}",
+            )
+
+        self._cancel_return_check(entity_id)
+        self._return_checks[entity_id] = async_call_later(
+            self.hass, RETURN_RETRY_DELAY + transition, _check
+        )
+
+    def _confirmed(self, entity_id: str) -> bool:
+        """Czy stan światła zgadza się z ostatnio wysłanym celem."""
+        state = self.hass.states.get(entity_id)
+        expectation = self._expect.get(entity_id)
+        if state is None or expectation is None:
+            return True  # nie ma czego ponawiać
+        attrs = state.attributes
+        brightness = attrs.get(ATTR_BRIGHTNESS)
+        kelvin = attrs.get(ATTR_COLOR_TEMP_KELVIN)
+        if expectation.target_brightness is not None and (
+            brightness is None
+            or abs(brightness - expectation.target_brightness) > self._tol_brightness
+        ):
+            return False
+        return expectation.target_mired is None or (
+            bool(kelvin)
+            and attrs.get(ATTR_COLOR_MODE) == ColorMode.COLOR_TEMP
+            and abs(curve.kelvin_to_mired(kelvin) - expectation.target_mired)
+            <= self._tol_mired
+        )
+
+    @property
+    def _tol_brightness(self) -> float:
+        return float(self.settings.get(S_TOL_BRIGHTNESS, 3)) * 255 / 100
+
+    @property
+    def _tol_mired(self) -> float:
+        return float(self.settings.get(S_TOL_MIRED, 10))
+
     # ---------------------------------------------------------------- zdarzenia
     async def _on_tick(self, _now: datetime) -> None:
         self._expire_sleep()
@@ -1047,11 +1167,17 @@ class GroupController:
         entity_id = event.data["entity_id"]
         old = event.data["old_state"]
         new = event.data["new_state"]
-        if new is None:
+        if new is None or new.state in _OFFLINE_STATES:
+            self._went_offline(entity_id)
             return
+        returned = old is None or old.state in _OFFLINE_STATES
 
         if new.state != STATE_ON:
             if new.state == STATE_OFF:
+                self._cancel_return_check(entity_id)
+                if returned:
+                    # Część żarówek zgłasza najpierw „wyłączone”, a zaraz potem „włączone”
+                    self._begin_settle(entity_id)
                 self._expect.pop(entity_id, None)
                 if entity_id in self.paused:
                     self.paused.discard(entity_id)
@@ -1059,7 +1185,19 @@ class GroupController:
                     self._notify()
             return
 
-        if old is None or old.state != STATE_ON:
+        if returned:
+            # Po zaniku prądu ręczne ustawienie i tak przepadło
+            if entity_id in self.paused:
+                self.paused.discard(entity_id)
+                self._save_paused()
+                self._notify()
+            self._came_back(entity_id)
+            return
+
+        if old.state != STATE_ON:
+            if self._settling(entity_id):
+                self._came_back(entity_id)
+                return
             # Właśnie włączone. Jeśli to było włączenie z jasnością/barwą,
             # światło jest już wstrzymane (zdarzenie usługi przychodzi wcześniej).
             if self.active and entity_id not in self.paused:
@@ -1071,7 +1209,7 @@ class GroupController:
 
         if not self.active or entity_id in self.paused:
             return
-        if self._is_own(new.context):
+        if self._is_own(new.context) or self._settling(entity_id):
             return
         expectation = self._expect.get(entity_id)
         if expectation is None:
@@ -1091,8 +1229,8 @@ class GroupController:
             self.clock(),
             attrs.get(ATTR_BRIGHTNESS),
             curve.kelvin_to_mired(kelvin) if kelvin else None,
-            tolerance_brightness=float(self.settings.get(S_TOL_BRIGHTNESS, 3)) * 255 / 100,
-            tolerance_mired=float(self.settings.get(S_TOL_MIRED, 10)),
+            tolerance_brightness=self._tol_brightness,
+            tolerance_mired=self._tol_mired,
             grace=float(self.settings.get(S_GRACE, 10)),
         ):
             self.async_pause([entity_id])
